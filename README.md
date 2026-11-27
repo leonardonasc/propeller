@@ -33,9 +33,14 @@ DATABASE_URL=postgresql://usuario:senha@localhost:5432/propeller
 UI_URL=http://localhost:3001
 CORS_ORIGIN=http://localhost:3001
 PORT=3000
+# Opcional: habilita login e cadastro com Google quando ambas as chaves estão definidas
+GOOGLE_CLIENT_ID=seu-client-id
+GOOGLE_CLIENT_SECRET=seu-client-secret
 ```
 
 `DATABASE_URL` deve apontar para um banco PostgreSQL acessível. `UI_URL` é a origem confiável do frontend para Better Auth; `CORS_ORIGIN` é a origem permitida pelo CORS. Em produção, use as URLs HTTPS públicas correspondentes.
+
+Para habilitar o Google OAuth, configure `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` com as credenciais do cliente OAuth Web no Google Cloud. Registre como URI de redirecionamento autorizada `http://localhost:3001/api/auth/callback/google` em desenvolvimento e a URL pública do frontend seguida de `/api/auth/callback/google` em produção.
 
 ### `apps/web/.env.local`
 

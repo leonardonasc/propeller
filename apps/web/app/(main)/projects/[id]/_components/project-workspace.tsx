@@ -1,16 +1,25 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Project } from "../../../../src/schemas/project";
 import type { Task } from "../../../../src/schemas/tasks";
-import { createTask, deleteTask, updateTask } from "../../../../src/services/tasks";
+import {
+    createTask,
+    deleteTask,
+    getTasks,
+    taskQueryKey,
+    updateTask,
+} from "../../../../src/services/tasks";
 import {
     Circle,
     CircleCheck,
     Clock3,
     FolderKanban,
+    LoaderCircle,
     Plus,
+    RefreshCw,
     Settings,
 } from "lucide-react";
 import TaskCard from "./task-card";
@@ -69,18 +78,23 @@ const columns = [
 interface TaskColumnProps {
     column: (typeof columns)[number];
     children: ReactNode;
+    isActiveOnMobile: boolean;
 }
 
-function TaskColumn({ column, children }: TaskColumnProps) {
+function TaskColumn({ column, children, isActiveOnMobile }: TaskColumnProps) {
     const { isOver, setNodeRef } = useDroppable({ id: column.id });
 
     return (
         <section
             ref={setNodeRef}
-            className={`max-h-[420px] w-[min(85vw,360px)] shrink-0 flex min-h-0 min-w-0 flex-col rounded-xl border p-3 transition-colors md:max-h-[calc(100dvh-310px)] md:w-auto md:flex-1 ${isOver
+            id={`column-panel-${column.id}`}
+            role="tabpanel"
+            aria-labelledby={`column-tab-${column.id}`}
+            tabIndex={0}
+            className={`${isActiveOnMobile ? "flex" : "hidden"} max-h-[420px] w-full shrink-0 min-h-0 min-w-0 flex-col rounded-xl border p-3 transition-colors md:max-h-[calc(100dvh-310px)] md:w-auto md:flex-1 ${isOver
                 ? "border-primary/70 bg-primary/10"
                 : "border-border bg-card"
-                }`}
+                } md:flex`}
         >
             {children}
         </section>
@@ -91,19 +105,50 @@ export default function ProjectWorkspace({
     project,
 }: ProjectWorkspaceProps) {
     const router = useRouter();
+    const queryClient = useQueryClient();
     const [currentProject, setCurrentProject] = useState(project);
-    const [tasks, setTasks] = useState<Task[]>(project.tasks ?? []);
+    const taskQuery = useQuery({
+        queryKey: taskQueryKey(project.id),
+        queryFn: () => getTasks(project.id),
+        initialData: project.tasks,
+    });
+    const tasks = taskQuery.data ?? [];
+    function setTasks(updater: Task[] | ((previous: Task[]) => Task[])) {
+        queryClient.setQueryData<Task[]>(taskQueryKey(project.id), (current) => {
+            const previous = current ?? [];
+            return typeof updater === "function" ? updater(previous) : updater;
+        });
+    }
+
     const [activeModal, setActiveModal] = useState<"task" | "project" | null>(null);
     const [selectedProject, setSelectedProject] = useState<Project | null>(null);
     const [selectedTask, setSelectedTask] = useState<Task | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+    const [activeMobileColumn, setActiveMobileColumn] = useState<TaskStatus>("todo");
     const [pendingDelete, setPendingDelete] = useState<"task" | "project" | null>(null);
     const sensors = useSensors(
         useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
         useSensor(KeyboardSensor),
     );
     const activeTask = tasks.find((task) => task.id === activeTaskId);
+    const tasksByStatus = useMemo(() => {
+        const grouped: Record<TaskStatus, Task[]> = {
+            todo: [],
+            in_progress: [],
+            completed: [],
+        };
+
+        for (const task of tasks) {
+            grouped[task.status].push(task);
+        }
+
+        for (const columnTasks of Object.values(grouped)) {
+            columnTasks.sort((a, b) => a.position - b.position);
+        }
+
+        return grouped;
+    }, [tasks]);
 
     function openCreateModal() {
         setSelectedTask(null);
@@ -161,6 +206,7 @@ export default function ProjectWorkspace({
             : overTask?.status;
 
         const previousTasks = tasks;
+        const previousById = new Map(previousTasks.map((task) => [task.id, task]));
 
         // Ordena as tarefas de origem e destino pela posição atual.
         const sourceTasks = tasks
@@ -236,9 +282,7 @@ export default function ProjectWorkspace({
         try {
             // Persiste apenas as tarefas que realmente mudaram.
             const changedTasks = nextTasks.filter((task) => {
-                const previous = previousTasks.find(
-                    (item) => item.id === task.id,
-                );
+                const previous = previousById.get(task.id);
 
                 return previous && (
                     previous.status !== task.status ||
@@ -254,8 +298,14 @@ export default function ProjectWorkspace({
                     }),
                 ),
             );
+            void queryClient.invalidateQueries({
+                queryKey: taskQueryKey(project.id),
+            });
         } catch {
             setTasks(previousTasks);
+            void queryClient.invalidateQueries({
+                queryKey: taskQueryKey(project.id),
+            });
             toast.error(
                 "Não foi possível reordenar as tarefas. Tente novamente.",
             );
@@ -276,12 +326,11 @@ export default function ProjectWorkspace({
                 setCurrentProject(newProject);
                 toast.success("Projeto criado com sucesso!");
             }
-
+            setError(null);
+            closeModal();
         } catch {
             setError("Não foi possível salvar o projeto. Tente novamente.");
             toast.error("Não foi possível salvar o projeto. Tente novamente.");
-        } finally {
-            closeModal();
         }
     }
 
@@ -311,8 +360,16 @@ export default function ProjectWorkspace({
             let undone = false;
             const timer = window.setTimeout(async () => {
                 if (undone) return;
-                try { await deleteTask(project.id, target.id); toast.success("Tarefa excluída."); }
-                catch { setTasks((items) => [...items, target]); toast.error("Não foi possível excluir a tarefa."); }
+                try {
+                    await deleteTask(project.id, target.id);
+                    void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+                    toast.success("Tarefa excluída.");
+                }
+                catch {
+                    setTasks((items) => [...items, target]);
+                    void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+                    toast.error("Não foi possível excluir a tarefa.");
+                }
             }, 7000);
             toast("Tarefa será excluída em 7 segundos.", { duration: 7000, action: { label: "Desfazer", onClick: () => { undone = true; window.clearTimeout(timer); setTasks((items) => [...items, target]); toast.success("Exclusão cancelada."); } } });
         }
@@ -327,6 +384,9 @@ export default function ProjectWorkspace({
                         task.id === updatedTask.id ? updatedTask : task,
                     ),
                 );
+                void queryClient.invalidateQueries({
+                    queryKey: taskQueryKey(project.id),
+                });
                 toast.success("Tarefa atualizada com sucesso!");
             } else {
                 const newTask = await createTask(project.id, {
@@ -337,14 +397,16 @@ export default function ProjectWorkspace({
                     dueDate: data.dueDate || null, // Ensure dueDate is either a Date or null
                 });
                 setTasks((prevTasks) => [...prevTasks, newTask]);
+                void queryClient.invalidateQueries({
+                    queryKey: taskQueryKey(project.id),
+                });
                 toast.success("Tarefa criada com sucesso!");
             }
+            setError(null);
+            closeModal();
         } catch {
             setError("Não foi possível salvar a tarefa. Tente novamente.");
             toast.error("Não foi possível salvar a tarefa. Tente novamente.");
-            console.log("Error saving task:", error);
-        } finally {
-            closeModal();
         }
     }
 
@@ -375,7 +437,8 @@ export default function ProjectWorkspace({
                         <button
                             type="button"
                             onClick={openCreateModal}
-                            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-md shadow-primary/20 transition hover:-translate-y-0.5 hover:brightness-110"
+                            disabled={taskQuery.isPending}
+                            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-md shadow-primary/20 transition hover:-translate-y-0.5 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                             <Plus size={16} />
                             Nova tarefa
@@ -390,6 +453,12 @@ export default function ProjectWorkspace({
                 <span className="text-muted-foreground">
                     {tasks.length} {tasks.length === 1 ? "tarefa" : "tarefas"}
                 </span>
+                {taskQuery.isFetching && !taskQuery.isPending && (
+                    <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <LoaderCircle size={13} className="animate-spin" />
+                        Atualizando tarefas...
+                    </span>
+                )}
             </div>
 
             {error && (
@@ -399,22 +468,86 @@ export default function ProjectWorkspace({
             )}
 
             {/* Kanban */}
-            <DndContext
-                id="project-workspace-dnd"
-                sensors={sensors}
-                collisionDetection={closestCorners}
-                onDragStart={handleDragStart}
-                onDragEnd={handleDragEnd}
-                onDragCancel={() => setActiveTaskId(null)}
-            >
-                <div className="flex min-w-0 items-start gap-5 overflow-x-auto pb-2">
-                    {columns.map((column) => {
-                        const Icon = column.icon;
-                        const columnTasks = tasks
-                            .filter((task) => task.status === column.id)
-                            .sort((a, b) => a.position - b.position);
+            {taskQuery.isPending ? (
+                <div role="status" aria-label="Carregando tarefas" className="grid min-h-64 place-items-center rounded-xl border border-border bg-card">
+                    <span className="flex items-center gap-2 text-sm text-muted-foreground">
+                        <LoaderCircle size={18} className="animate-spin" />
+                        Carregando tarefas...
+                    </span>
+                </div>
+            ) : taskQuery.isError && !taskQuery.data ? (
+                <div role="alert" className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-xl border border-danger/20 bg-danger/5 px-5 text-center">
+                    <p className="text-sm text-danger">Não foi possível carregar as tarefas.</p>
+                    <button
+                        type="button"
+                        onClick={() => void taskQuery.refetch()}
+                        disabled={taskQuery.isFetching}
+                        className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium hover:bg-secondary disabled:opacity-60"
+                    >
+                        <RefreshCw size={15} />
+                        Tentar novamente
+                    </button>
+                </div>
+            ) : (
+                <>
+                    {taskQuery.isError && (
+                        <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-danger/20 bg-danger/10 px-4 py-3 text-sm text-danger">
+                            <span>Não foi possível atualizar as tarefas. Exibindo os dados salvos.</span>
+                            <button
+                                type="button"
+                                onClick={() => void taskQuery.refetch()}
+                                className="inline-flex shrink-0 items-center gap-1.5 font-medium underline underline-offset-2"
+                            >
+                                <RefreshCw size={14} />
+                                Tentar novamente
+                            </button>
+                        </div>
+                    )}
+                    <div role="tablist" aria-label="Colunas do quadro" className="mb-4 grid grid-cols-3 gap-2 md:hidden">
+                        {columns.map((column) => {
+                            const Icon = column.icon;
+                            const isSelected = activeMobileColumn === column.id;
+                            const count = tasksByStatus[column.id].length;
 
-                        return <TaskColumn key={column.id} column={column}>
+                            return (
+                                <button
+                                    key={column.id}
+                                    id={`column-tab-${column.id}`}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={isSelected}
+                                    aria-controls={`column-panel-${column.id}`}
+                                    onClick={() => setActiveMobileColumn(column.id)}
+                                    className={`flex min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 py-2.5 text-xs font-medium transition ${isSelected
+                                        ? "border-primary/50 bg-primary/10 text-foreground"
+                                        : "border-border bg-card text-muted-foreground hover:bg-secondary"
+                                        }`}
+                                >
+                                    <Icon size={14} className={column.color} />
+                                    <span className="truncate">{column.title}</span>
+                                    <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px]">{count}</span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                    <DndContext
+                        id="project-workspace-dnd"
+                        sensors={sensors}
+                        collisionDetection={closestCorners}
+                        onDragStart={handleDragStart}
+                        onDragEnd={handleDragEnd}
+                        onDragCancel={() => setActiveTaskId(null)}
+                    >
+                        <div className="grid min-w-0 grid-cols-1 items-start gap-5 pb-2 md:flex md:gap-5">
+                            {columns.map((column) => {
+                                const Icon = column.icon;
+                                const columnTasks = tasksByStatus[column.id];
+
+                                return <TaskColumn
+                                    key={column.id}
+                                    column={column}
+                                    isActiveOnMobile={activeMobileColumn === column.id}
+                                >
                             {/* Column header */}
                             <div className="mb-4 flex items-center justify-between px-1 py-1">
                                 <div className="flex items-center gap-2.5">
@@ -455,7 +588,9 @@ export default function ProjectWorkspace({
                                     ) : (
                                         <div className="flex min-h-28 flex-col items-center justify-center rounded-lg border border-dashed border-border px-4 py-6 text-center">
                                             <p className="text-xs text-muted-foreground">
-                                                Nenhuma tarefa por aqui
+                                                {tasks.length === 0
+                                                    ? "Crie sua primeira tarefa para começar."
+                                                    : "Nenhuma tarefa por aqui"}
                                             </p>
                                         </div>
                                     )}
@@ -471,18 +606,20 @@ export default function ProjectWorkspace({
                                 Adicionar tarefa
                             </button>
                         </TaskColumn>;
-                    })}
-                </div>
-                <DragOverlay dropAnimation={null}>
-                    {activeTask ? (
-                        <TaskCard
-                            task={activeTask}
-                            onEdit={openEditModal}
-                            isOverlay
-                        />
-                    ) : null}
-                </DragOverlay>
-            </DndContext>
+                            })}
+                        </div>
+                        <DragOverlay dropAnimation={null}>
+                            {activeTask ? (
+                                <TaskCard
+                                    task={activeTask}
+                                    onEdit={openEditModal}
+                                    isOverlay
+                                />
+                            ) : null}
+                        </DragOverlay>
+                    </DndContext>
+                </>
+            )}
 
             <TaskModal
                 open={activeModal === "task"}

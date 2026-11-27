@@ -1,8 +1,11 @@
 // apps/web/app/src/services/tasks.ts
 
-import { taskCommentSchema } from "../schemas/tasks";
+import { taskCommentSchema, tasksSchema } from "../schemas/tasks";
 import type { CreateTaskInput, TaskComment, UpdateTaskInput } from "../schemas/tasks";
 import { API_BASE_PATH } from "./api";
+
+export const taskQueryKey = (projectId: string) =>
+    ["projects", projectId, "tasks"] as const;
 
 export async function createTask(projectId: string, data: CreateTaskInput) {
     const response = await fetch(`${API_BASE_PATH}/projects/${projectId}/tasks`, {
@@ -24,6 +27,7 @@ export async function getTasks(projectId: string) {
     const response = await fetch(`${API_BASE_PATH}/projects/${projectId}/tasks`, {
         method: "GET",
         credentials: "include",
+        cache: "no-store",
         headers: {
             "Content-Type": "application/json",
         },
@@ -33,7 +37,7 @@ export async function getTasks(projectId: string) {
         throw new Error("Failed to fetch tasks");
     }
 
-    return response.json();
+    return tasksSchema.parse(await response.json());
 }
 export async function getTask(projectId: string, taskId: string) {
     const response = await fetch(`${API_BASE_PATH}/projects/${projectId}/tasks/${taskId}`, {

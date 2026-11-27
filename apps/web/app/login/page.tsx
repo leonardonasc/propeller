@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { authClient } from "../../lib/auth-client";
 import { LoginForm } from "./_components/sign-in";
 import { RegisterForm } from "./_components/sign-up";
+import { GoogleOAuthButton } from "./_components/google-oauth-button";
 import AppToaster from "../../components/app-toaster";
 
 export default function AuthPage() {
@@ -86,6 +87,13 @@ export default function AuthPage() {
           </div>
 
           {activeForm === "login" ? <LoginForm /> : <RegisterForm />}
+          <div className="relative my-5 text-center">
+            <span className="relative z-10 bg-[#0d1424] px-3 text-xs text-slate-500">
+              ou
+            </span>
+            <span className="absolute inset-x-0 top-1/2 h-px bg-slate-800" />
+          </div>
+          <GoogleOAuthButton />
         </div>
 
         {/* Footer */}
