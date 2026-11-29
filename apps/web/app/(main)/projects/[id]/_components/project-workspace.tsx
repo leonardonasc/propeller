@@ -16,10 +16,13 @@ import {
 } from "../../../../src/services/tasks";
 import {
     CheckCheck,
+    ChevronLeft,
+    ChevronRight,
     Circle,
     CircleCheck,
     Clock3,
     FolderKanban,
+    GripVertical,
     LoaderCircle,
     Plus,
     Pencil,
@@ -39,31 +42,54 @@ import {
     PointerSensor,
     useSensor,
     useSensors,
-    useDroppable,
 } from "@dnd-kit/core";
 import {
     SortableContext,
+    rectSortingStrategy,
     verticalListSortingStrategy,
+    useSortable,
 } from "@dnd-kit/sortable";
 import ProjectModal, { ProjectFormData } from "./project-modal";
 import {
     createProject,
     createProjectColumn,
     deleteProject,
+    reorderProjectColumns,
     renameProjectColumn,
     updateProject,
 } from "../../../../src/services/projects-client";
 import { showProjectDeletionToast } from "../../_components/project-deletion-toast";
 import { PageHeader } from "../../../_components/page-header";
-import { authClient } from "../../../../../lib/auth-client";
 
 type TaskStatus = Task["status"];
+const COLUMN_DND_ID_PREFIX = "column:";
+
+function getColumnIdFromDndId(id: string) {
+    return id.startsWith(COLUMN_DND_ID_PREFIX)
+        ? id.slice(COLUMN_DND_ID_PREFIX.length)
+        : null;
+}
+
+const projectCollisionDetection = (args: Parameters<typeof closestCorners>[0]) => {
+    if (!getColumnIdFromDndId(String(args.active.id))) {
+        return closestCorners(args);
+    }
+
+    return closestCorners({
+        ...args,
+        droppableContainers: args.droppableContainers.filter((container) =>
+            getColumnIdFromDndId(String(container.id)),
+        ),
+    });
+};
+
 type ColumnView = Project["columns"][number] & {
     icon: typeof Circle;
     color: string;
 };
 interface ProjectWorkspaceProps {
     project: Project;
+    isPremium: boolean;
 }
 
 const columnStyles: Record<string, Pick<ColumnView, "icon" | "color">> = {
@@ -76,14 +102,47 @@ interface TaskColumnProps {
     column: ColumnView;
     children: ReactNode;
     isActiveOnMobile: boolean;
+    showReorderControls: boolean;
+    isSortable: boolean;
+    canMoveLeft: boolean;
+    canMoveRight: boolean;
+    onMoveLeft: () => void;
+    onMoveRight: () => void;
 }
 
-function TaskColumn({ column, children, isActiveOnMobile }: TaskColumnProps) {
-    const { isOver, setNodeRef } = useDroppable({ id: column.id });
+function TaskColumn({
+    column,
+    children,
+    isActiveOnMobile,
+    showReorderControls,
+    isSortable,
+    canMoveLeft,
+    canMoveRight,
+    onMoveLeft,
+    onMoveRight,
+}: TaskColumnProps) {
+    const {
+        attributes,
+        listeners,
+        isDragging,
+        isOver,
+        setNodeRef,
+        transform,
+        transition,
+    } = useSortable({
+        id: `${COLUMN_DND_ID_PREFIX}${column.id}`,
+        disabled: !isSortable,
+    });
 
     return (
         <section
             ref={setNodeRef}
+            style={{
+                transform: transform
+                    ? `translate3d(${transform.x}px, ${transform.y}px, 0) scaleX(${transform.scaleX}) scaleY(${transform.scaleY})`
+                    : undefined,
+                transition,
+            }}
             id={`column-panel-${column.id}`}
             role="tabpanel"
             aria-labelledby={`column-tab-${column.id}`}
@@ -91,8 +150,41 @@ function TaskColumn({ column, children, isActiveOnMobile }: TaskColumnProps) {
             className={`${isActiveOnMobile ? "flex" : "hidden"} max-h-[420px] w-full shrink-0 min-h-0 min-w-0 flex-col rounded-xl border p-3 transition-colors md:max-h-[calc(100dvh-310px)] md:w-auto md:flex-1 ${isOver
                 ? "border-primary/70 bg-primary/10"
                 : "border-border bg-card"
-                } md:flex`}
+                } ${isDragging ? "relative z-10 opacity-60" : ""} md:flex`}
         >
+            {showReorderControls && (
+                <div className="mb-1 flex justify-end gap-1">
+                    <button
+                        type="button"
+                        onClick={onMoveLeft}
+                        disabled={!canMoveLeft}
+                        aria-label={`Mover a coluna ${column.name} para a esquerda`}
+                        className="rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:cursor-default disabled:opacity-40 md:hidden"
+                    >
+                        <ChevronLeft size={16} aria-hidden="true" />
+                    </button>
+                    <button
+                        type="button"
+                        onClick={onMoveRight}
+                        disabled={!canMoveRight}
+                        aria-label={`Mover a coluna ${column.name} para a direita`}
+                        className="rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:cursor-default disabled:opacity-40 md:hidden"
+                    >
+                        <ChevronRight size={16} aria-hidden="true" />
+                    </button>
+                    <button
+                        type="button"
+                        {...attributes}
+                        {...listeners}
+                        disabled={!isSortable}
+                        aria-label={`Mover a coluna ${column.name}`}
+                        title="Arraste para reordenar a coluna"
+                        className="hidden rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:cursor-default disabled:opacity-40 md:inline-flex"
+                    >
+                        <GripVertical size={16} aria-hidden="true" />
+                    </button>
+                </div>
+            )}
             {children}
         </section>
     );
@@ -100,6 +192,7 @@ function TaskColumn({ column, children, isActiveOnMobile }: TaskColumnProps) {
 
 export default function ProjectWorkspace({
     project,
+    isPremium,
 }: ProjectWorkspaceProps) {
     const router = useRouter();
     const queryClient = useQueryClient();
@@ -118,7 +211,6 @@ export default function ProjectWorkspace({
                 })),
         [currentProject.columns],
     );
-    const { data: session } = authClient.useSession();
     const taskQuery = useQuery({
         queryKey: taskQueryKey(project.id),
         queryFn: () => getTasks(project.id),
@@ -141,10 +233,11 @@ export default function ProjectWorkspace({
     const [pendingDelete, setPendingDelete] = useState<"task" | "project" | null>(null);
     const [showCompleteAllDialog, setShowCompleteAllDialog] = useState(false);
     const [isCompletingAll, setIsCompletingAll] = useState(false);
+    const [isReorderingColumns, setIsReorderingColumns] = useState(false);
     const [columnEditor, setColumnEditor] = useState<{ id: string | null; name: string } | null>(null);
     const [isSavingColumn, setIsSavingColumn] = useState(false);
     const freeColumnLimitReached =
-        session?.user.plan !== "premium" &&
+        !isPremium &&
         currentProject.columns.filter((column) => column.isCustom).length >= 1;
     const sensors = useSensors(
         useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -330,8 +423,102 @@ export default function ProjectWorkspace({
         }
     }
 
+    async function saveColumnOrder(orderedVisibleColumnIds: string[]) {
+        if (isReorderingColumns) return;
+
+        const visibleColumnIds = visibleColumns.map((column) => column.id);
+        if (
+            orderedVisibleColumnIds.length !== visibleColumnIds.length ||
+            new Set(orderedVisibleColumnIds).size !== visibleColumnIds.length ||
+            visibleColumnIds.some((id) => !orderedVisibleColumnIds.includes(id))
+        ) {
+            toast.error("Não foi possível reordenar as colunas.");
+            return;
+        }
+
+        if (
+            orderedVisibleColumnIds.every(
+                (id, index) => id === visibleColumnIds[index],
+            )
+        ) {
+            return;
+        }
+
+        const visibleColumnIdSet = new Set(visibleColumnIds);
+        const hiddenColumns = currentProject.columns.filter(
+            (column) => !visibleColumnIdSet.has(column.id),
+        );
+        const previousColumns = currentProject.columns;
+        const columnsById = new Map(
+            previousColumns.map((column) => [column.id, column]),
+        );
+        const orderedColumnIds = [
+            ...orderedVisibleColumnIds,
+            ...hiddenColumns.map((column) => column.id),
+        ];
+        const reorderedColumns: Project["columns"] = [];
+        for (const [position, id] of orderedColumnIds.entries()) {
+            const column = columnsById.get(id);
+            if (!column) {
+                toast.error("Uma coluna do projeto não foi encontrada.");
+                return;
+            }
+            reorderedColumns.push({ ...column, position });
+        }
+
+        setIsReorderingColumns(true);
+        setCurrentProject((current) => ({
+            ...current,
+            columns: reorderedColumns,
+        }));
+
+        try {
+            const savedColumns = await reorderProjectColumns(
+                project.id,
+                reorderedColumns.map((column) => column.id),
+            );
+            setCurrentProject((current) => ({
+                ...current,
+                columns: savedColumns,
+            }));
+        } catch (error) {
+            setCurrentProject((current) => ({
+                ...current,
+                columns: previousColumns,
+            }));
+            toast.error(
+                error instanceof Error
+                    ? error.message
+                    : "Não foi possível reordenar as colunas.",
+            );
+        } finally {
+            setIsReorderingColumns(false);
+        }
+    }
+
+    function moveColumn(columnId: string, offset: -1 | 1) {
+        const orderedColumnIds = visibleColumns.map((column) => column.id);
+        const currentIndex = orderedColumnIds.indexOf(columnId);
+        const nextIndex = currentIndex + offset;
+        if (
+            currentIndex < 0 ||
+            nextIndex < 0 ||
+            nextIndex >= orderedColumnIds.length
+        ) {
+            return;
+        }
+
+        const [column] = orderedColumnIds.splice(currentIndex, 1);
+        if (!column) return;
+        orderedColumnIds.splice(nextIndex, 0, column);
+        void saveColumnOrder(orderedColumnIds);
+    }
+
     function handleDragStart(event: DragStartEvent) {
-        setActiveTaskId(String(event.active.id));
+        const activeId = String(event.active.id);
+        if (!getColumnIdFromDndId(activeId)) {
+            setActiveTaskId(activeId);
+        }
     }
 
     async function handleDragEnd(event: DragEndEvent) {
@@ -339,6 +526,24 @@ export default function ProjectWorkspace({
         setActiveTaskId(null);
 
         if (!over || active.id === over.id) return;
+
+        const activeColumnId = getColumnIdFromDndId(String(active.id));
+        if (activeColumnId) {
+            const overColumnId = getColumnIdFromDndId(String(over.id));
+            const visibleColumnIds = visibleColumns.map((column) => column.id);
+            const oldIndex = visibleColumnIds.indexOf(activeColumnId);
+            const newIndex = overColumnId
+                ? visibleColumnIds.indexOf(overColumnId)
+                : -1;
+            if (oldIndex < 0 || newIndex < 0) return;
+
+            const reorderedColumnIds = [...visibleColumnIds];
+            const [movedColumnId] = reorderedColumnIds.splice(oldIndex, 1);
+            if (!movedColumnId) return;
+            reorderedColumnIds.splice(newIndex, 0, movedColumnId);
+            await saveColumnOrder(reorderedColumnIds);
+            return;
+        }
 
         const activeTask = tasks.find(
             (task) => task.id === String(active.id),
@@ -352,11 +557,8 @@ export default function ProjectWorkspace({
 
 
 
-        const destinationStatus: TaskStatus | undefined = columns.some(
-            (column) => column.id === over.id,
-        )
-            ? (over.id as TaskStatus)
-            : overTask?.status;
+        const destinationStatus: TaskStatus | undefined =
+            getColumnIdFromDndId(String(over.id)) ?? overTask?.status;
 
         const previousTasks = tasks;
         const previousById = new Map(previousTasks.map((task) => [task.id, task]));
@@ -719,11 +921,17 @@ export default function ProjectWorkspace({
                     <DndContext
                         id="project-workspace-dnd"
                         sensors={sensors}
-                        collisionDetection={closestCorners}
+                        collisionDetection={projectCollisionDetection}
                         onDragStart={handleDragStart}
                         onDragEnd={handleDragEnd}
                         onDragCancel={() => setActiveTaskId(null)}
                     >
+                        <SortableContext
+                            items={visibleColumns.map(
+                                (column) => `${COLUMN_DND_ID_PREFIX}${column.id}`,
+                            )}
+                            strategy={rectSortingStrategy}
+                        >
                         <div className="grid min-w-0 grid-cols-1 items-start gap-5 pb-2 md:flex md:gap-5">
                             {visibleColumns.map((column) => {
                                 const Icon = column.icon;
@@ -733,6 +941,12 @@ export default function ProjectWorkspace({
                                     key={column.id}
                                     column={column}
                                     isActiveOnMobile={activeMobileColumn === column.id}
+                                    showReorderControls={taskView === "board" && visibleColumns.length > 1}
+                                    isSortable={taskView === "board" && visibleColumns.length > 1 && !isReorderingColumns}
+                                    canMoveLeft={taskView === "board" && visibleColumns.indexOf(column) > 0 && !isReorderingColumns}
+                                    canMoveRight={taskView === "board" && visibleColumns.indexOf(column) < visibleColumns.length - 1 && !isReorderingColumns}
+                                    onMoveLeft={() => moveColumn(column.id, -1)}
+                                    onMoveRight={() => moveColumn(column.id, 1)}
                                 >
                             {/* Column header */}
                             <div className="mb-4 flex items-center justify-between gap-2 px-1 py-1">
@@ -825,6 +1039,7 @@ export default function ProjectWorkspace({
                         </button>
                             )}
                         </div>
+                        </SortableContext>
                         <DragOverlay dropAnimation={null}>
                             {activeTask ? (
                                 <TaskCard

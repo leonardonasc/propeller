@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 const themes = [
   { id: "night", label: "Noturno", swatch: "#2563eb" },
   { id: "light", label: "Claro", swatch: "#4f46e5" },
-  { id: "discord", label: "Cinza Discord", swatch: "#424549" },
+  { id: "discord", label: "Cinza", swatch: "#424549" },
   // { id: "dark", label: "Dark mode", swatch: "#080d1a" },
 ] as const;
 

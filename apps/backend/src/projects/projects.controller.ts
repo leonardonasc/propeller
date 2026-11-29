@@ -15,6 +15,7 @@ import {
 import { ProjectsService } from './projects.service.js';
 import { CreateProjectDto } from './dto/create-project.dto.js';
 import { ProjectColumnDto } from './dto/project-column.dto.js';
+import { ReorderProjectColumnsDto } from './dto/reorder-project-columns.dto.js';
 import { UpdateProjectDto } from './dto/update-project.dto.js';
 import { ReorderProjectsDto } from './dto/reorder-projects.dto.js';
 import {
@@ -124,6 +125,16 @@ export class ProjectsController {
     @Body() dto: ProjectColumnDto,
   ) {
     return this.projectsService.createColumn(session.user.id, id, dto);
+  }
+
+  @Patch(':id/columns/order')
+  @ApiOperation({ summary: 'Reordenar as colunas do projeto' })
+  reorderColumns(
+    @Session() session: UserSession,
+    @Param('id') id: string,
+    @Body() dto: ReorderProjectColumnsDto,
+  ) {
+    return this.projectsService.reorderColumns(session.user.id, id, dto.ids);
   }
 
   @Patch(':id/columns/:columnId')

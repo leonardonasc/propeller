@@ -8,6 +8,8 @@ import * as roadmapSchema from "./schema/roadmap.js";
 import * as tasksSchema from "./schema/tasks.js";
 import * as calendarSchema from "./schema/calendar.js";
 import * as notificationsSchema from "./schema/notifications.js";
+import * as changelogSchema from "./schema/changelog.js";
+
 import { drizzle } from "drizzle-orm/node-postgres";
 
 @Module({
@@ -27,6 +29,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
                         ...tasksSchema,
                         ...calendarSchema,
                         ...notificationsSchema,
+                        ...changelogSchema,
                     }
                 });
             },

@@ -397,6 +397,54 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  async reorderColumns(userId: string, projectId: string, ids: string[]) {
+    return this.db.transaction(async (tx) => {
+      const [project] = await tx
+        .select({ id: schema.projects.id, columns: schema.projects.columns })
+        .from(schema.projects)
+        .where(
+          and(
+            eq(schema.projects.id, projectId),
+            eq(schema.projects.userId, userId),
+            isNull(schema.projects.deletedAt),
+          ),
+        )
+        .for('update');
+
+      if (!project) {
+        throw new NotFoundException('Projeto não encontrado.');
+      }
+
+      const requestedIds = new Set(ids);
+      if (
+        requestedIds.size !== ids.length ||
+        ids.length !== project.columns.length ||
+        project.columns.some((column) => !requestedIds.has(column.id))
+      ) {
+        throw new BadRequestException('A ordem das colunas é inválida.');
+      }
+
+      const columnsById = new Map(
+        project.columns.map((column) => [column.id, column]),
+      );
+      const columns = ids.map((id, position) => {
+        const column = columnsById.get(id);
+        if (!column) {
+          throw new BadRequestException('A ordem das colunas é inválida.');
+        }
+
+        return { ...column, position };
+      });
+
+      await tx
+        .update(schema.projects)
+        .set({ columns, updatedAt: new Date() })
+        .where(eq(schema.projects.id, projectId));
+
+      return columns;
+    });
+  }
+
   async remove(userId: string, id: string) {
     const [project] = await this.softDeleteMany(userId, [id]);
     return project;

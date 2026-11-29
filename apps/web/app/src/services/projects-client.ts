@@ -92,6 +92,35 @@ export async function renameProjectColumn(
     return projectColumnSchema.parse(await response.json());
 }
 
+export async function reorderProjectColumns(
+    projectId: string,
+    ids: string[],
+): Promise<ProjectColumn[]> {
+    const response = await fetch(
+        `${API_BASE_PATH}/projects/${projectId}/columns/order`,
+        {
+            method: "PATCH",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ids }),
+        },
+    );
+
+    if (!response.ok) {
+        const error: unknown = await response.json();
+        const message =
+            typeof error === "object" &&
+            error !== null &&
+            "message" in error &&
+            typeof error.message === "string"
+                ? error.message
+                : "Não foi possível reordenar as colunas";
+        throw new Error(message);
+    }
+
+    return projectColumnSchema.array().parse(await response.json());
+}
+
 export async function updateProject(id: string, data: Partial<CreateProjectInput>) {
     const response = await fetch(`${API_BASE_PATH}/projects/${id}`, {
         method: "PATCH",
