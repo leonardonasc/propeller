@@ -8,56 +8,77 @@ import { EmptyProjects } from "./_components/empty-projects";
 import { ProjectList } from "./_components/project-list";
 import { PageHeader } from "../_components/page-header";
 
-export default async function ProjectsPage({ searchParams }: { searchParams: Promise<{ archived?: string }> }) {
-  const archived = (await searchParams).archived === "true";
-  const projects = await getProjects(archived);
+export default async function ProjectsPage({ searchParams }: { searchParams: Promise<{ archived?: string; view?: string }> }) {
+  const params = await searchParams;
+  const view = params.view === "all" ? "all" : params.archived === "true" ? "archived" : "active";
+  const archived = view === "archived";
+  const allProjects = view === "all"
+    ? await Promise.all([getProjects(), getProjects(true)])
+    : null;
+  const projects = allProjects
+    ? [...allProjects[0], ...allProjects[1]]
+    : await getProjects(archived);
+  const activeProjectCount = allProjects?.[0].length ?? (archived ? 0 : projects.length);
   const cookie = (await headers()).get("cookie") || "";
   const user = await getUser({ cookie });
   const isFree = user.plan !== "premium";
 
-  const projectActions = !archived && projects.length > 0
-    ? <ProjectCreateButton disabled={isFree && projects.length >= 2} />
+  const projectActions = view !== "archived" && projects.length > 0
+    ? <ProjectCreateButton disabled={isFree && activeProjectCount >= 2} />
     : undefined;
+  const title = view === "all" ? "Todos os projetos" : archived ? "Projetos arquivados" : "Projetos";
+  const description = view === "all"
+    ? "Veja seus projetos ativos e arquivados em uma única lista."
+    : archived
+      ? "Projetos guardados para consultar ou restaurar depois."
+      : "Organize seu trabalho e acompanhe o que está sendo construído.";
 
   return (
     <div className="space-y-8">
       <PageHeader
         eyebrow="Workspace"
         icon={FolderKanban}
-        title={archived ? "Projetos arquivados" : "Projetos"}
-        description={archived ? "Projetos guardados para consultar ou restaurar depois." : "Organize seu trabalho e acompanhe o que está sendo construído."}
+        title={title}
+        description={description}
         actions={projectActions}
       />
 
       <nav
-        aria-label="Projetos ativos e arquivados"
+        aria-label="Filtrar projetos"
         className="flex w-fit items-center gap-1 rounded-xl border border-border bg-card p-1"
       >
         <Link
           href="/projects"
-          aria-current={!archived ? "page" : undefined}
-          className={`rounded-lg px-4 py-2 text-sm font-medium transition ${!archived ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
+          aria-current={view === "active" ? "page" : undefined}
+          className={`rounded-lg px-4 py-2 text-sm font-medium transition ${view === "active" ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
         >
           Ativos
         </Link>
         <Link
           href="/projects?archived=true"
-          aria-current={archived ? "page" : undefined}
-          className={`rounded-lg px-4 py-2 text-sm font-medium transition ${archived ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
+          aria-current={view === "archived" ? "page" : undefined}
+          className={`rounded-lg px-4 py-2 text-sm font-medium transition ${view === "archived" ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
         >
           Arquivados
         </Link>
+        <Link
+          href="/projects?view=all"
+          aria-current={view === "all" ? "page" : undefined}
+          className={`rounded-lg px-4 py-2 text-sm font-medium transition ${view === "all" ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
+        >
+          Todos
+        </Link>
       </nav>
 
-      {!archived && <p className="text-xs text-muted-foreground">{isFree ? `${projects.length} de 2 projetos ativos` : `${projects.length} projetos ativos`}</p>}
-      {!archived && isFree && projects.length >= 2 && (
+      {view !== "archived" && <p className="text-xs text-muted-foreground">{isFree ? `${activeProjectCount} de 2 projetos ativos` : `${activeProjectCount} projetos ativos`}</p>}
+      {view !== "archived" && isFree && activeProjectCount >= 2 && (
         <p role="status" className="rounded-lg border border-warning/20 bg-warning/5 px-4 py-3 text-sm text-muted-foreground">
           Você atingiu o limite do plano Free. Arquive um projeto para liberar uma vaga.
         </p>
       )}
 
       {projects.length ? (
-        <ProjectList projects={projects} archived={archived} />
+        <ProjectList key={view} projects={projects} view={view} />
       ) : archived ? (
         <div className="rounded-xl border border-dashed border-border bg-card px-6 py-12 text-center"><p className="font-medium">Nenhum projeto arquivado</p><p className="mt-1 text-sm text-muted-foreground">Quando arquivar um projeto, ele aparecerá aqui.</p></div>
       ) : (

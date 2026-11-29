@@ -1,6 +1,6 @@
 
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, max, ne, sql } from 'drizzle-orm';
 import { UpdateTaskDto } from './dto/update-task.dto.js';
 import { CreateTaskDto } from './dto/create-task.dto.js';
 import { DATABASE_CONNECTION } from '../database/database-connection.js';
@@ -131,6 +131,218 @@ export class TasksService {
 
       return task;
     });
+  }
+
+  async completeAll(userId: string, projectId: string) {
+    return this.db.transaction(async (tx) => {
+      const [project] = await tx
+        .select({ id: schema.projects.id, columns: schema.projects.columns })
+        .from(schema.projects)
+        .where(
+          and(
+            eq(schema.projects.id, projectId),
+            eq(schema.projects.userId, userId),
+            isNull(schema.projects.deletedAt),
+          ),
+        )
+        .for('update');
+
+      if (!project) throw new NotFoundException('Projeto não encontrado.');
+      if (!project.columns.some((column) => column.id === 'completed')) {
+        throw new BadRequestException('Este projeto não tem uma coluna de tarefas concluídas.');
+      }
+
+      const openTasks = await tx
+        .select({
+          id: schema.tasks.id,
+          status: schema.tasks.status,
+          position: schema.tasks.position,
+        })
+        .from(schema.tasks)
+        .where(
+          and(
+            eq(schema.tasks.projectId, projectId),
+            ne(schema.tasks.status, 'completed'),
+          ),
+        )
+        .orderBy(asc(schema.tasks.position))
+        .for('update');
+
+      const completedAt = new Date();
+      if (openTasks.length === 0) return { completedAt, tasks: [] };
+
+      const [lastCompletedTask] = await tx
+        .select({ position: max(schema.tasks.position) })
+        .from(schema.tasks)
+        .where(
+          and(
+            eq(schema.tasks.projectId, projectId),
+            eq(schema.tasks.status, 'completed'),
+          ),
+        );
+      const firstCompletedPosition = (lastCompletedTask?.position ?? -1) + 1;
+      const completedPositions = openTasks.map(
+        (_, index) => firstCompletedPosition + index,
+      );
+      const positionCases = openTasks.map(
+        (task, index) => sql`WHEN ${task.id} THEN ${completedPositions[index]}`,
+      );
+
+      await tx
+        .update(schema.tasks)
+        .set({
+          status: 'completed',
+          position: sql<number>`CASE ${schema.tasks.id} ${sql.join(
+            positionCases,
+            sql` `,
+          )} ELSE ${schema.tasks.position} END`,
+          updatedAt: completedAt,
+        })
+        .where(
+          and(
+            eq(schema.tasks.projectId, projectId),
+            inArray(schema.tasks.id, openTasks.map((task) => task.id)),
+          ),
+        );
+
+      return {
+        completedAt,
+        tasks: openTasks.map((task, index) => ({
+          id: task.id,
+          previousStatus: task.status,
+          previousPosition: task.position,
+          completedPosition: firstCompletedPosition + index,
+        })),
+      };
+    });
+  }
+
+  async undoCompleteAll(
+    userId: string,
+    projectId: string,
+    completedAtValue: string,
+    snapshots: { id: string; previousStatus: string; previousPosition: number }[],
+  ) {
+    const completedAt = new Date(completedAtValue);
+    if (
+      Number.isNaN(completedAt.getTime()) ||
+      completedAt.getTime() > Date.now() ||
+      Date.now() - completedAt.getTime() > 10_000
+    ) {
+      throw new BadRequestException('O prazo para desfazer a conclusão expirou.');
+    }
+
+    const ids = snapshots.map((snapshot) => snapshot.id);
+    if (ids.length === 0 || new Set(ids).size !== ids.length) {
+      throw new BadRequestException('A lista de tarefas para restaurar é inválida.');
+    }
+
+    await this.db.transaction(async (tx) => {
+      const [project] = await tx
+        .select({ id: schema.projects.id, columns: schema.projects.columns })
+        .from(schema.projects)
+        .where(
+          and(
+            eq(schema.projects.id, projectId),
+            eq(schema.projects.userId, userId),
+            isNull(schema.projects.deletedAt),
+          ),
+        )
+        .for('update');
+      if (!project) throw new NotFoundException('Projeto não encontrado.');
+
+      if (
+        snapshots.some(
+          (snapshot) =>
+            snapshot.previousStatus === 'completed' ||
+            !project.columns.some((column) => column.id === snapshot.previousStatus),
+        )
+      ) {
+        throw new BadRequestException('Uma ou mais colunas originais não existem mais.');
+      }
+
+      const projectTasks = await tx
+        .select({
+          id: schema.tasks.id,
+          status: schema.tasks.status,
+          position: schema.tasks.position,
+          updatedAt: schema.tasks.updatedAt,
+        })
+        .from(schema.tasks)
+        .where(eq(schema.tasks.projectId, projectId))
+        .for('update');
+      const currentTasks = new Map(projectTasks.map((task) => [task.id, task]));
+
+      if (
+        snapshots.some((snapshot) => {
+          const task = currentTasks.get(snapshot.id);
+          return (
+            !task ||
+            task.status !== 'completed' ||
+            task.updatedAt.getTime() !== completedAt.getTime()
+          );
+        })
+      ) {
+        throw new BadRequestException(
+          'Uma ou mais tarefas foram alteradas depois da conclusão em lote.',
+        );
+      }
+
+      const restorePositions: { id: string; status: string; position: number }[] = [];
+      const shiftedPositions: { id: string; position: number }[] = [];
+      const statuses = new Set(snapshots.map((snapshot) => snapshot.previousStatus));
+      for (const status of statuses) {
+        const statusSnapshots = snapshots
+          .filter((snapshot) => snapshot.previousStatus === status)
+          .sort((first, second) => first.previousPosition - second.previousPosition);
+        const snapshotIds = new Set(statusSnapshots.map((snapshot) => snapshot.id));
+        for (const task of projectTasks) {
+          if (task.status !== status || snapshotIds.has(task.id)) continue;
+          let position = task.position;
+          for (const snapshot of statusSnapshots) {
+            if (snapshot.previousPosition <= position) position += 1;
+          }
+          if (position !== task.position) shiftedPositions.push({ id: task.id, position });
+        }
+
+        statusSnapshots.forEach((snapshot) => {
+          restorePositions.push({
+            id: snapshot.id,
+            status,
+            position: snapshot.previousPosition,
+          });
+        });
+      }
+
+      const statusCases = restorePositions.map(
+        (task) => sql`WHEN ${task.id} THEN ${task.status}`,
+      );
+      const positionCases = [...restorePositions, ...shiftedPositions].map(
+        (task) => sql`WHEN ${task.id} THEN ${task.position}`,
+      );
+      const changedIds = [...restorePositions, ...shiftedPositions].map((task) => task.id);
+      await tx
+        .update(schema.tasks)
+        .set({
+          status: sql<string>`CASE ${schema.tasks.id} ${sql.join(
+            statusCases,
+            sql` `,
+          )} ELSE ${schema.tasks.status} END`,
+          position: sql<number>`CASE ${schema.tasks.id} ${sql.join(
+            positionCases,
+            sql` `,
+          )} ELSE ${schema.tasks.position} END`,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(schema.tasks.projectId, projectId),
+            inArray(schema.tasks.id, changedIds),
+          ),
+        );
+    });
+
+    return { success: true };
   }
 
   async update(

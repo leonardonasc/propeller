@@ -4,6 +4,7 @@ import {
   IsArray,
   IsBoolean,
   IsDateString,
+  IsOptional,
   IsString,
   ValidateNested,
 } from 'class-validator';
@@ -17,8 +18,9 @@ export class BulkProjectArchiveDto {
   @IsBoolean()
   archived: boolean;
 
+  @IsOptional()
   @IsBoolean()
-  sourceArchived: boolean;
+  sourceArchived?: boolean;
 }
 
 export class BulkProjectIdsDto {
@@ -27,8 +29,9 @@ export class BulkProjectIdsDto {
   @IsString({ each: true })
   ids: string[];
 
+  @IsOptional()
   @IsBoolean()
-  archived: boolean;
+  archived?: boolean;
 }
 
 export class RestoreProjectReferenceDto {

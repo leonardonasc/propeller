@@ -7,9 +7,17 @@ import { authClient } from "../../../lib/auth-client";
 
 type ForgotPasswordFormProps = {
   onBack: () => void;
+  title?: string;
+  backLabel?: string;
+  successMessage?: string;
 };
 
-export function ForgotPasswordForm({ onBack }: ForgotPasswordFormProps) {
+export function ForgotPasswordForm({
+  onBack,
+  title = "Esqueci minha senha",
+  backLabel = "Voltar ao login",
+  successMessage = "Senha alterada. Entre com sua nova senha.",
+}: ForgotPasswordFormProps) {
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
@@ -63,7 +71,7 @@ export function ForgotPasswordForm({ onBack }: ForgotPasswordFormProps) {
         return;
       }
 
-      toast.success("Senha alterada. Entre com sua nova senha.");
+      toast.success(successMessage);
       onBack();
     } catch (error) {
       console.error("Error resetting password:", error);
@@ -77,7 +85,7 @@ export function ForgotPasswordForm({ onBack }: ForgotPasswordFormProps) {
     <div className="space-y-5">
       <div>
         <h2 className="text-2xl font-semibold tracking-tight text-white">
-          Esqueci minha senha
+          {title}
         </h2>
         <p className="mt-2 text-sm text-slate-400">
           {step === "email"
@@ -192,7 +200,7 @@ export function ForgotPasswordForm({ onBack }: ForgotPasswordFormProps) {
         onClick={onBack}
         className="text-sm text-slate-400 transition hover:text-white"
       >
-        Voltar ao login
+        {backLabel}
       </button>
     </div>
   );

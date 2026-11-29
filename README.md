@@ -54,7 +54,7 @@ Contas Free podem manter até dois projetos ativos; projetos arquivados não ocu
 
 Na lista de projetos, é possível organizar por atividade, data de criação, nome, quantidade de tarefas ou ordem personalizada. A ordem personalizada é salva na conta e permite mover projetos com as setas dos cartões.
 
-A página de projetos separa itens ativos e arquivados, permite selecionar vários para arquivar, restaurar ou excluir, e mostra seis projetos por página. Projetos excluídos ficam restauráveis por 10 segundos antes da remoção permanente; o dashboard mostra três projetos por vez, priorizando os que tiveram alterações mais recentes.
+A página de projetos abre na aba Ativos e também oferece as abas Arquivados e Todos. É possível selecionar vários projetos para arquivar, restaurar ou excluir; a lista mostra seis cartões por página. Projetos excluídos ficam restauráveis por 10 segundos antes da remoção permanente; o dashboard mostra três projetos por vez, priorizando os que tiveram alterações mais recentes.
 
 A foto de perfil usa a imagem fornecida pelo Google quando disponível, permite uma URL HTTPS personalizada na página de perfil e usa as iniciais como alternativa. Administradores podem criar, editar e remover publicações do changelog em Administração; a página pública fica em `/changelog`.
 

@@ -31,6 +31,7 @@ type SortMode =
   | "name-desc"
   | "most-tasks"
   | "custom";
+type ProjectListView = "active" | "archived" | "all";
 
 const sortOptions: { value: SortMode; label: string }[] = [
   { value: "updated", label: "Atividade recente" },
@@ -59,11 +60,11 @@ function comparePosition(first: Project, second: Project) {
 
 export function ProjectList({
   projects,
-  archived = false,
+  view = "active",
   toolbarActions,
 }: {
   projects: Project[];
-  archived?: boolean;
+  view?: ProjectListView;
   toolbarActions?: ReactNode;
 }) {
   const router = useRouter();
@@ -77,6 +78,11 @@ export function ProjectList({
   const [savingOrder, setSavingOrder] = useState(false);
   const [bulkPending, setBulkPending] = useState(false);
   const pageSize = 6;
+  const archived = view === "archived";
+  const allProjects = view === "all";
+  const availableSortOptions = allProjects
+    ? sortOptions.filter((option) => option.value !== "custom")
+    : sortOptions;
 
   useEffect(() => {
     if (!sortMenuOpen) return;
@@ -151,6 +157,12 @@ export function ProjectList({
   const allVisibleSelected =
     visibleProjects.length > 0 &&
     visibleProjects.every((project) => selectedIds.has(project.id));
+  const selectedActiveIds = projects
+    .filter((project) => selectedIds.has(project.id) && !project.archivedAt)
+    .map((project) => project.id);
+  const selectedArchivedIds = projects
+    .filter((project) => selectedIds.has(project.id) && project.archivedAt)
+    .map((project) => project.id);
 
   function toggleSelection(projectId: string) {
     setSelectedIds((current) => {
@@ -205,13 +217,20 @@ export function ProjectList({
     }
   }
 
-  async function updateSelectedArchiveState() {
-    const ids = [...selectedIds];
+  async function updateSelectedArchiveState(
+    ids: string[],
+    sourceArchived: boolean,
+    archived: boolean,
+  ) {
     setBulkPending(true);
     try {
-      await setProjectsArchived(ids, archived, !archived);
-      toast.success(archived ? "Projetos restaurados." : "Projetos arquivados.");
-      cancelSelection();
+      await setProjectsArchived(ids, sourceArchived, archived);
+      setSelectedIds((current) => {
+        const next = new Set(current);
+        for (const id of ids) next.delete(id);
+        return next;
+      });
+      toast.success(archived ? "Projetos arquivados." : "Projetos restaurados.");
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível atualizar os projetos.");
@@ -221,7 +240,10 @@ export function ProjectList({
   }
 
   async function deleteSelectedProjects() {
-    const ids = [...selectedIds];
+    const ids = [...selectedIds].filter((id) =>
+      projects.some((project) => project.id === id),
+    );
+    if (ids.length === 0) return;
     const itemLabel = ids.length === 1 ? "este projeto" : "estes projetos";
     const confirmed = window.confirm(
       `Excluir ${itemLabel}? Será possível restaurar por 10 segundos; depois, a exclusão será permanente.`,
@@ -230,7 +252,7 @@ export function ProjectList({
 
     setBulkPending(true);
     try {
-      const deleted = await deleteProjects(ids, archived);
+      const deleted = await deleteProjects(ids, allProjects ? undefined : archived);
       cancelSelection();
       router.refresh();
       showProjectDeletionToast(deleted, () => router.refresh());
@@ -285,7 +307,7 @@ export function ProjectList({
               <p className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">
                 Organizar por
               </p>
-              {sortOptions.map((option) => (
+              {availableSortOptions.map((option) => (
                 <button
                   key={option.value}
                   type="button"
@@ -328,15 +350,28 @@ export function ProjectList({
                 <span className="text-sm text-muted-foreground" role="status">
                   {selectedIds.size} selecionado(s)
                 </span>
-                <button
-                  type="button"
-                  onClick={() => void updateSelectedArchiveState()}
-                  disabled={bulkPending}
-                  className={actionButtonClass}
-                >
-                  {archived ? <RotateCcw size={15} /> : <Archive size={15} />}
-                  {archived ? "Restaurar" : "Arquivar"}
-                </button>
+                {selectedActiveIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void updateSelectedArchiveState(selectedActiveIds, false, true)}
+                    disabled={bulkPending}
+                    className={actionButtonClass}
+                  >
+                    <Archive size={15} />
+                    {allProjects ? `Arquivar (${selectedActiveIds.length})` : "Arquivar"}
+                  </button>
+                )}
+                {selectedArchivedIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void updateSelectedArchiveState(selectedArchivedIds, true, false)}
+                    disabled={bulkPending}
+                    className={actionButtonClass}
+                  >
+                    <RotateCcw size={15} />
+                    {allProjects ? `Restaurar (${selectedArchivedIds.length})` : "Restaurar"}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void deleteSelectedProjects()}
@@ -370,7 +405,7 @@ export function ProjectList({
                 id={project.id}
                 name={project.name}
                 description={project.description}
-                archived={archived}
+                archived={Boolean(project.archivedAt)}
                 selection={
                   selectionMode
                     ? {
@@ -380,7 +415,7 @@ export function ProjectList({
                     : undefined
                 }
                 customOrder={
-                  sortMode === "custom"
+                  sortMode === "custom" && !allProjects
                     ? {
                         canMoveUp: index > 0,
                         canMoveDown: index < sortedProjects.length - 1,
@@ -408,10 +443,11 @@ export function ProjectList({
             type="button"
             onClick={() => setPage((current) => Math.max(1, current - 1))}
             disabled={currentPage === 1}
-            className={actionButtonClass}
+            aria-label="Página anterior"
+            title="Página anterior"
+            className="grid size-10 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <ChevronLeft size={16} />
-            Anterior
+            <ChevronLeft size={17} aria-hidden="true" />
           </button>
           <span className="text-sm text-muted-foreground">
             Página {currentPage} de {pageCount}
@@ -420,10 +456,11 @@ export function ProjectList({
             type="button"
             onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
             disabled={currentPage === pageCount}
-            className={actionButtonClass}
+            aria-label="Próxima página"
+            title="Próxima página"
+            className="grid size-10 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
           >
-            Próxima
-            <ChevronRight size={16} />
+            <ChevronRight size={17} aria-hidden="true" />
           </button>
         </nav>
       )}

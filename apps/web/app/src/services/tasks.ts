@@ -1,11 +1,59 @@
 // apps/web/app/src/services/tasks.ts
 
-import { taskCommentSchema, tasksSchema } from "../schemas/tasks";
-import type { CreateTaskInput, TaskComment, UpdateTaskInput } from "../schemas/tasks";
+import { bulkTaskCompletionSchema, taskCommentSchema, tasksSchema } from "../schemas/tasks";
+import type { BulkTaskCompletion, CreateTaskInput, TaskComment, UpdateTaskInput } from "../schemas/tasks";
 import { API_BASE_PATH } from "./api";
 
 export const taskQueryKey = (projectId: string) =>
     ["projects", projectId, "tasks"] as const;
+
+async function throwTaskRequestError(response: Response, fallback: string): Promise<never> {
+    const result: unknown = await response.json();
+    const message =
+        typeof result === "object" &&
+        result !== null &&
+        "message" in result &&
+        typeof result.message === "string"
+            ? result.message
+            : fallback;
+    throw new Error(message);
+}
+
+export async function completeAllTasks(projectId: string): Promise<BulkTaskCompletion> {
+    const response = await fetch(
+        `${API_BASE_PATH}/projects/${projectId}/tasks/complete-all`,
+        { method: "POST", credentials: "include" },
+    );
+    if (!response.ok) {
+        return throwTaskRequestError(response, "Não foi possível concluir as tarefas.");
+    }
+    return bulkTaskCompletionSchema.parse(await response.json());
+}
+
+export async function undoCompleteAllTasks(
+    projectId: string,
+    completion: BulkTaskCompletion,
+): Promise<void> {
+    const response = await fetch(
+        `${API_BASE_PATH}/projects/${projectId}/tasks/complete-all/undo`,
+        {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                completedAt: completion.completedAt.toISOString(),
+                tasks: completion.tasks.map(({ id, previousStatus, previousPosition }) => ({
+                    id,
+                    previousStatus,
+                    previousPosition,
+                })),
+            }),
+        },
+    );
+    if (!response.ok) {
+        return throwTaskRequestError(response, "Não foi possível desfazer a conclusão.");
+    }
+}
 
 export async function createTask(projectId: string, data: CreateTaskInput) {
     const response = await fetch(`${API_BASE_PATH}/projects/${projectId}/tasks`, {

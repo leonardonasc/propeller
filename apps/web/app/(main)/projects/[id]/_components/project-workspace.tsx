@@ -11,8 +11,11 @@ import {
     getTasks,
     taskQueryKey,
     updateTask,
+    completeAllTasks,
+    undoCompleteAllTasks,
 } from "../../../../src/services/tasks";
 import {
+    CheckCheck,
     Circle,
     CircleCheck,
     Clock3,
@@ -136,6 +139,8 @@ export default function ProjectWorkspace({
     const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
     const [activeMobileColumn, setActiveMobileColumn] = useState<TaskStatus>("todo");
     const [pendingDelete, setPendingDelete] = useState<"task" | "project" | null>(null);
+    const [showCompleteAllDialog, setShowCompleteAllDialog] = useState(false);
+    const [isCompletingAll, setIsCompletingAll] = useState(false);
     const [columnEditor, setColumnEditor] = useState<{ id: string | null; name: string } | null>(null);
     const [isSavingColumn, setIsSavingColumn] = useState(false);
     const freeColumnLimitReached =
@@ -167,6 +172,7 @@ export default function ProjectWorkspace({
         return grouped;
     }, [columns, tasks]);
     const completedTaskCount = tasksByStatus.completed?.length ?? 0;
+    const openTaskCount = tasks.length - completedTaskCount;
 
     async function changeTaskStatus(task: Task, status: TaskStatus) {
         const previousTasks = tasks;
@@ -182,6 +188,77 @@ export default function ProjectWorkspace({
             setTasks(previousTasks);
             void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
             toast.error("Não foi possível atualizar o status da tarefa.");
+        }
+    }
+
+    async function undoCompleteAll(completion: Awaited<ReturnType<typeof completeAllTasks>>) {
+        try {
+            await undoCompleteAllTasks(project.id, completion);
+            const snapshots = new Map(completion.tasks.map((task) => [task.id, task]));
+            setTasks((items) =>
+                items.map((task) => {
+                    const snapshot = snapshots.get(task.id);
+                    return snapshot
+                        ? {
+                            ...task,
+                            status: snapshot.previousStatus,
+                            position: snapshot.previousPosition,
+                            updatedAt: new Date(),
+                        }
+                        : task;
+                }),
+            );
+            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+            toast.success("Conclusão em lote desfeita.");
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Não foi possível desfazer a conclusão.");
+        }
+    }
+
+    async function confirmCompleteAll() {
+        if (isCompletingAll || openTaskCount === 0) return;
+
+        setIsCompletingAll(true);
+        try {
+            const completion = await completeAllTasks(project.id);
+            setShowCompleteAllDialog(false);
+            if (completion.tasks.length === 0) {
+                void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+                toast("Todas as tarefas já estão concluídas.");
+                return;
+            }
+
+            const completedTasks = new Map(
+                completion.tasks.map((task) => [task.id, task.completedPosition]),
+            );
+            setTasks((items) =>
+                items.map((task) => {
+                    const position = completedTasks.get(task.id);
+                    return position === undefined
+                        ? task
+                        : {
+                            ...task,
+                            status: "completed",
+                            position,
+                            updatedAt: completion.completedAt,
+                        };
+                }),
+            );
+            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+            toast.success(
+                `${completion.tasks.length} ${completion.tasks.length === 1 ? "tarefa concluída" : "tarefas concluídas"}.`,
+                {
+                    duration: 10_000,
+                    action: {
+                        label: "Desfazer",
+                        onClick: () => void undoCompleteAll(completion),
+                    },
+                },
+            );
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Não foi possível concluir as tarefas.");
+        } finally {
+            setIsCompletingAll(false);
         }
     }
 
@@ -506,6 +583,17 @@ export default function ProjectWorkspace({
                 className="shrink-0"
                 actions={(
                     <>
+                        {taskView === "board" && openTaskCount > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => setShowCompleteAllDialog(true)}
+                                disabled={isCompletingAll || taskQuery.isPending}
+                                className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium text-foreground shadow-sm transition hover:border-primary/50 hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                                <CheckCheck size={16} />
+                                Concluir todas
+                            </button>
+                        )}
                         <button
                             type="button"
                             onClick={() => openEditProjectModal(currentProject)}
@@ -723,7 +811,7 @@ export default function ProjectWorkspace({
                             onClick={() => setColumnEditor({ id: null, name: "" })}
                             disabled={freeColumnLimitReached}
                             title={freeColumnLimitReached ? "O plano Free permite uma coluna personalizada por projeto" : undefined}
-                            className="flex min-h-40 w-full shrink-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-card/40 px-5 text-center text-sm text-muted-foreground transition hover:border-primary/60 hover:bg-primary/5 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 md:min-h-56 md:w-64"
+                            className="flex min-h-40 w-full shrink-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-card/40 px-5 text-center text-sm text-muted-foreground transition hover:border-primary/60 hover:bg-primary/5 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 md:max-h-[calc(100dvh-310px)] md:min-h-56 md:w-auto md:flex-1 md:min-w-0"
                         >
                             <span className="grid size-10 place-items-center rounded-full border border-current/20">
                                 <Plus size={18} />
@@ -815,6 +903,42 @@ export default function ProjectWorkspace({
                 </div>
             )}
             {pendingDelete && <div className="fixed inset-0 z-[70] grid place-items-center bg-black/65 p-4 backdrop-blur-sm"><section role="alertdialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl"><h2 className="text-lg font-semibold">Excluir {pendingDelete === "task" ? "tarefa" : "projeto"}?</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">{pendingDelete === "task" ? `A tarefa “${selectedTask?.title}” será removida. Você terá 7 segundos para desfazer.` : `O projeto “${selectedProject?.name}” e suas tarefas serão ocultados agora e excluídos permanentemente em 10 segundos. Use o botão Restaurar na notificação para cancelar.`}</p><div className="mt-6 flex justify-end gap-2"><button type="button" onClick={() => setPendingDelete(null)} className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary">Cancelar</button><button type="button" onClick={confirmDelete} className="rounded-lg bg-danger px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110">Excluir</button></div></section></div>}
+            {showCompleteAllDialog && (
+                <div className="fixed inset-0 z-[70] grid place-items-center bg-black/65 p-4 backdrop-blur-sm">
+                    <section
+                        role="alertdialog"
+                        aria-modal="true"
+                        aria-labelledby="complete-all-title"
+                        aria-describedby="complete-all-description"
+                        className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl"
+                    >
+                        <h2 id="complete-all-title" className="text-lg font-semibold">
+                            Concluir todas as tarefas?
+                        </h2>
+                        <p id="complete-all-description" className="mt-2 text-sm leading-6 text-muted-foreground">
+                            {openTaskCount} {openTaskCount === 1 ? "tarefa aberta será movida" : "tarefas abertas serão movidas"} para Concluídas. Você poderá desfazer por 10 segundos.
+                        </p>
+                        <div className="mt-6 flex justify-end gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setShowCompleteAllDialog(false)}
+                                disabled={isCompletingAll}
+                                className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary disabled:opacity-50"
+                            >
+                                Cancelar
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => void confirmCompleteAll()}
+                                disabled={isCompletingAll || openTaskCount === 0}
+                                className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:cursor-wait disabled:opacity-50"
+                            >
+                                {isCompletingAll ? "Concluindo..." : "Confirmar"}
+                            </button>
+                        </div>
+                    </section>
+                </div>
+            )}
         </div>
     );
 }

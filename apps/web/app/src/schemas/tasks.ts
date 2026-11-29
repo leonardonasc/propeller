@@ -36,8 +36,19 @@ export const taskCommentSchema = z.object({
 
 export const tasksSchema = z.array(taskSchema);
 
+export const bulkTaskCompletionSchema = z.object({
+    completedAt: z.coerce.date(),
+    tasks: z.array(z.object({
+        id: z.string(),
+        previousStatus: z.string(),
+        previousPosition: z.number().int().nonnegative(),
+        completedPosition: z.number().int().nonnegative(),
+    })),
+});
+
 
 export type TaskComment = z.infer<typeof taskCommentSchema>;
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
 export type Task = z.infer<typeof taskSchema>;
+export type BulkTaskCompletion = z.infer<typeof bulkTaskCompletionSchema>;

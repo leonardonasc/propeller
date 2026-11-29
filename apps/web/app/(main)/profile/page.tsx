@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
-import { CalendarDays, UserRound } from "lucide-react";
+import Link from "next/link";
+import { CalendarDays, KeyRound, UserRound } from "lucide-react";
 import { getUser } from "../../src/services/users";
 import { ProfileSummary } from "./_components/profile-summary";
 import { ProfileEditor } from "./_components/profile-editor";
@@ -25,6 +26,15 @@ export default async function ProfilePage() {
         icon={UserRound}
         title="Meu perfil"
         description="Atualize seus dados pessoais e sua foto."
+        actions={
+          <Link
+            href="/login?mode=forgot"
+            className="inline-flex h-10 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium transition hover:border-primary/50 hover:bg-secondary"
+          >
+            <KeyRound size={16} aria-hidden="true" />
+            Alterar senha
+          </Link>
+        }
       />
 
       <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-xl shadow-black/5">

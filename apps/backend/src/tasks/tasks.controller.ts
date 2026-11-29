@@ -7,6 +7,7 @@ import { IsString, IsNotEmpty, MaxLength } from 'class-validator';
 import { TasksService } from './tasks.service.js';
 import { CreateTaskDto } from './dto/create-task.dto.js';
 import { UpdateTaskDto } from './dto/update-task.dto.js';
+import { UndoCompleteAllTasksDto } from './dto/undo-complete-all-tasks.dto.js';
 
 class CreateTaskCommentDto {
   @ApiProperty({ example: 'Vou revisar essa tarefa ainda hoje.' })
@@ -33,6 +34,30 @@ export class TasksController {
     @Body() dto: CreateTaskDto
   ) {
     return this.tasksService.create(session.user.id, projectId, dto);
+  }
+
+  @Post('complete-all')
+  @ApiOperation({ summary: 'Concluir todas as tarefas abertas do projeto' })
+  completeAll(
+    @Session() session: UserSession,
+    @Param('projectId') projectId: string,
+  ) {
+    return this.tasksService.completeAll(session.user.id, projectId);
+  }
+
+  @Post('complete-all/undo')
+  @ApiOperation({ summary: 'Desfazer a conclusão em lote dentro de 10 segundos' })
+  undoCompleteAll(
+    @Session() session: UserSession,
+    @Param('projectId') projectId: string,
+    @Body() dto: UndoCompleteAllTasksDto,
+  ) {
+    return this.tasksService.undoCompleteAll(
+      session.user.id,
+      projectId,
+      dto.completedAt,
+      dto.tasks,
+    );
   }
 
   @Get()

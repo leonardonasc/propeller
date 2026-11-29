@@ -402,7 +402,7 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
     return project;
   }
 
-  async removeMany(userId: string, ids: string[], archived: boolean) {
+  async removeMany(userId: string, ids: string[], archived?: boolean) {
     return this.softDeleteMany(userId, ids, archived);
   }
 
@@ -506,13 +506,13 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
   async archiveMany(
     userId: string,
     ids: string[],
-    sourceArchived: boolean,
+    sourceArchived: boolean | undefined,
     archived: boolean,
   ) {
     if (ids.length === 0) {
       throw new BadRequestException('Selecione ao menos um projeto.');
     }
-    if (sourceArchived === archived) {
+    if (sourceArchived !== undefined && sourceArchived === archived) {
       throw new BadRequestException('A ação de arquivamento não é válida para a lista selecionada.');
     }
     if (new Set(ids).size !== ids.length) {
@@ -541,7 +541,10 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
       if (projects.length !== ids.length) {
         throw new BadRequestException('Um ou mais projetos não pertencem a esta lista.');
       }
-      if (projects.some((project) => sourceArchived !== (project.archivedAt !== null))) {
+      if (
+        sourceArchived !== undefined &&
+        projects.some((project) => sourceArchived !== (project.archivedAt !== null))
+      ) {
         throw new BadRequestException('Um ou mais projetos não correspondem à aba selecionada.');
       }
 

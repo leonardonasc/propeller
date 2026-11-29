@@ -25,13 +25,19 @@ interface ProjectCardProps {
 
 export function ProjectCard({ id, name, description, archived = false, selection, customOrder }: ProjectCardProps) {
   async function toggleArchive() {
-    try { await setProjectArchived(id, !archived); window.dispatchEvent(new Event("propeller:projects-changed")); toast.success(archived ? "Projeto restaurado." : "Projeto arquivado."); window.location.reload(); }
-    catch { toast.error("Não foi possível atualizar o projeto."); }
+    try {
+      await setProjectArchived(id, !archived);
+      window.dispatchEvent(new Event("propeller:projects-changed"));
+      toast.success(archived ? "Projeto restaurado." : "Projeto arquivado.");
+      window.location.reload();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível atualizar o projeto.");
+    }
   }
   return (
-    <article className={`group rounded-xl border bg-card p-5 transition duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-xl hover:shadow-black/10 ${selection?.selected ? "border-primary ring-1 ring-primary/30" : "border-border"}`}>
+    <article className={`group rounded-xl border bg-card p-4 transition duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-xl hover:shadow-black/10 ${selection?.selected ? "border-primary ring-1 ring-primary/30" : "border-border"}`}>
       {selection && (
-        <label className="mb-4 flex w-fit cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground">
+        <label className="mb-3 flex w-fit cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground">
           <input
             type="checkbox"
             checked={selection.selected}
@@ -43,11 +49,11 @@ export function ProjectCard({ id, name, description, archived = false, selection
         </label>
       )}
       <Link href={`/projects/${id}`} className="block">
-        <div className="mb-6 flex items-start justify-between gap-4"><div className="flex size-10 items-center justify-center rounded-lg bg-primary/10 text-sm font-semibold text-primary">{name.charAt(0).toUpperCase()}</div><ArrowUpRight size={17} className="text-muted-foreground transition group-hover:text-primary"/></div>
-        <h2 className="font-semibold transition-colors group-hover:text-primary">{name}</h2>
-        <p className="mt-2 line-clamp-2 min-h-12 text-sm leading-6 text-muted-foreground">{description || "Sem descrição para este projeto."}</p>
+        <div className="mb-4 flex items-start justify-between gap-3"><div className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-xs font-semibold text-primary">{name.charAt(0).toUpperCase()}</div><ArrowUpRight size={16} className="text-muted-foreground transition group-hover:text-primary"/></div>
+        <h2 className="text-sm font-semibold transition-colors group-hover:text-primary">{name}</h2>
+        <p className="mt-1.5 line-clamp-2 min-h-10 text-[13px] leading-5 text-muted-foreground">{description || "Sem descrição para este projeto."}</p>
       </Link>
-      <div className="mt-5 flex items-center justify-between gap-2 border-t border-border pt-4">
+      <div className="mt-4 flex items-center justify-between gap-2 border-t border-border pt-3">
         <div className="flex items-center gap-1">
           {customOrder && (
             <>
@@ -74,7 +80,10 @@ export function ProjectCard({ id, name, description, archived = false, selection
             </>
           )}
         </div>
-        <span className="text-xs text-muted-foreground">{archived ? "Arquivado" : "Projeto ativo"}</span>
+        <span className={`inline-flex items-center gap-1.5 text-xs ${archived ? "text-danger" : "text-success"}`}>
+          <span aria-hidden="true" className={`size-2 rounded-full ${archived ? "bg-danger" : "bg-success"}`} />
+          {archived ? "Arquivado" : "Ativo"}
+        </span>
         <button type="button" onClick={toggleArchive} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground">{archived ? <RotateCcw size={14}/> : <Archive size={14}/>} {archived ? "Restaurar" : "Arquivar"}</button>
       </div>
     </article>

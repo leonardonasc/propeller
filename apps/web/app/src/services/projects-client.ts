@@ -133,13 +133,16 @@ export async function deleteProject(id: string): Promise<ProjectDeletion> {
 
 export async function deleteProjects(
     ids: string[],
-    archived: boolean,
+    archived?: boolean,
 ): Promise<ProjectDeletion[]> {
     const response = await fetch(`${API_BASE_PATH}/projects/bulk-delete`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids, archived }),
+        body: JSON.stringify({
+            ids,
+            ...(archived === undefined ? {} : { archived }),
+        }),
     });
 
     if (!response.ok) {
@@ -185,14 +188,18 @@ export async function restoreProjects(projects: ProjectDeletion[]) {
 
 export async function setProjectsArchived(
     ids: string[],
-    sourceArchived: boolean,
+    sourceArchived: boolean | undefined,
     archived: boolean,
 ) {
     const response = await fetch(`${API_BASE_PATH}/projects/bulk-archive`, {
         method: "PATCH",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids, sourceArchived, archived }),
+        body: JSON.stringify({
+            ids,
+            ...(sourceArchived === undefined ? {} : { sourceArchived }),
+            archived,
+        }),
     });
 
     if (!response.ok) {

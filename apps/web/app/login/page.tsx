@@ -19,16 +19,22 @@ export default function AuthPage() {
     null,
   );
   const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [profilePasswordChange, setProfilePasswordChange] = useState(false);
 
   const router = useRouter();
 
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("mode") === "forgot") {
+      setProfilePasswordChange(true);
+      setShowForgotPassword(true);
+      return;
+    }
     if (!isLoading && session) {
       router.replace("/dashboard");
     }
   }, [session, isLoading, router]);
 
-  if (isLoading || session) {
+  if (isLoading || (session && !showForgotPassword)) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#080d1a]">
         <AppToaster />
@@ -71,7 +77,19 @@ export default function AuthPage() {
               onBack={() => setVerificationEmail(null)}
             />
           ) : showForgotPassword ? (
-            <ForgotPasswordForm onBack={() => setShowForgotPassword(false)} />
+            <ForgotPasswordForm
+              onBack={() => {
+                if (profilePasswordChange) router.replace("/profile");
+                else setShowForgotPassword(false);
+              }}
+              title={profilePasswordChange ? "Alterar senha" : undefined}
+              backLabel={profilePasswordChange ? "Voltar ao perfil" : undefined}
+              successMessage={
+                profilePasswordChange
+                  ? "Senha alterada com sucesso."
+                  : "Senha alterada. Entre com sua nova senha."
+              }
+            />
           ) : (
             <>
               <div className="mb-7 grid grid-cols-2 rounded-lg bg-[#080d1a] p-1">
