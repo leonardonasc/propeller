@@ -1,5 +1,5 @@
 import { ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { IsDateString, IsIn, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsDateString, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { CreateTaskDto } from './create-task.dto.js';
 
 export class UpdateTaskDto extends PartialType(CreateTaskDto) {
@@ -11,9 +11,9 @@ export class UpdateTaskDto extends PartialType(CreateTaskDto) {
   @IsOptional() @IsString() @IsNotEmpty()
   description?: string;
 
-  @ApiPropertyOptional({ enum: ['todo', 'in_progress', 'completed'] })
-  @IsOptional() @IsIn(['todo', 'in_progress', 'completed'])
-  status?: 'todo' | 'in_progress' | 'completed';
+  @ApiPropertyOptional({ example: 'todo' })
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(100)
+  status?: string;
 
   @ApiPropertyOptional({ enum: ['low', 'medium', 'high'] })
   @IsOptional() @IsIn(['low', 'medium', 'high'])

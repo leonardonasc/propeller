@@ -19,6 +19,7 @@ import {
     FolderKanban,
     LoaderCircle,
     Plus,
+    Pencil,
     RefreshCw,
     Settings,
 } from "lucide-react";
@@ -44,39 +45,32 @@ import {
 import ProjectModal, { ProjectFormData } from "./project-modal";
 import {
     createProject,
+    createProjectColumn,
     deleteProject,
+    renameProjectColumn,
     updateProject,
 } from "../../../../src/services/projects-client";
+import { showProjectDeletionToast } from "../../_components/project-deletion-toast";
 import { PageHeader } from "../../../_components/page-header";
+import { authClient } from "../../../../../lib/auth-client";
 
 type TaskStatus = Task["status"];
+type ColumnView = Project["columns"][number] & {
+    icon: typeof Circle;
+    color: string;
+};
 interface ProjectWorkspaceProps {
     project: Project;
 }
 
-const columns = [
-    {
-        id: "todo",
-        title: "A fazer",
-        icon: Circle,
-        color: "text-muted-foreground",
-    },
-    {
-        id: "in_progress",
-        title: "Em andamento",
-        icon: Clock3,
-        color: "text-primary",
-    },
-    {
-        id: "completed",
-        title: "Concluído",
-        icon: CircleCheck,
-        color: "text-success",
-    },
-] as const;
+const columnStyles: Record<string, Pick<ColumnView, "icon" | "color">> = {
+    todo: { icon: Circle, color: "text-muted-foreground" },
+    in_progress: { icon: Clock3, color: "text-primary" },
+    completed: { icon: CircleCheck, color: "text-success" },
+};
 
 interface TaskColumnProps {
-    column: (typeof columns)[number];
+    column: ColumnView;
     children: ReactNode;
     isActiveOnMobile: boolean;
 }
@@ -107,6 +101,21 @@ export default function ProjectWorkspace({
     const router = useRouter();
     const queryClient = useQueryClient();
     const [currentProject, setCurrentProject] = useState(project);
+    const [taskView, setTaskView] = useState<"board" | "completed">("board");
+    const columns = useMemo(
+        () =>
+            [...currentProject.columns]
+                .sort((a, b) => a.position - b.position)
+                .map((column) => ({
+                    ...column,
+                    ...(columnStyles[column.id] ?? {
+                        icon: Circle,
+                        color: "text-muted-foreground",
+                    }),
+                })),
+        [currentProject.columns],
+    );
+    const { data: session } = authClient.useSession();
     const taskQuery = useQuery({
         queryKey: taskQueryKey(project.id),
         queryFn: () => getTasks(project.id),
@@ -127,20 +136,28 @@ export default function ProjectWorkspace({
     const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
     const [activeMobileColumn, setActiveMobileColumn] = useState<TaskStatus>("todo");
     const [pendingDelete, setPendingDelete] = useState<"task" | "project" | null>(null);
+    const [columnEditor, setColumnEditor] = useState<{ id: string | null; name: string } | null>(null);
+    const [isSavingColumn, setIsSavingColumn] = useState(false);
+    const freeColumnLimitReached =
+        session?.user.plan !== "premium" &&
+        currentProject.columns.filter((column) => column.isCustom).length >= 1;
     const sensors = useSensors(
         useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
         useSensor(KeyboardSensor),
     );
     const activeTask = tasks.find((task) => task.id === activeTaskId);
+    const visibleColumns = columns.filter((column) =>
+        taskView === "completed"
+            ? column.id === "completed"
+            : column.id !== "completed",
+    );
     const tasksByStatus = useMemo(() => {
-        const grouped: Record<TaskStatus, Task[]> = {
-            todo: [],
-            in_progress: [],
-            completed: [],
-        };
+        const grouped: Record<string, Task[]> = Object.fromEntries(
+            columns.map((column) => [column.id, []]),
+        );
 
         for (const task of tasks) {
-            grouped[task.status].push(task);
+            (grouped[task.status] ??= []).push(task);
         }
 
         for (const columnTasks of Object.values(grouped)) {
@@ -148,7 +165,34 @@ export default function ProjectWorkspace({
         }
 
         return grouped;
-    }, [tasks]);
+    }, [columns, tasks]);
+    const completedTaskCount = tasksByStatus.completed?.length ?? 0;
+
+    async function changeTaskStatus(task: Task, status: TaskStatus) {
+        const previousTasks = tasks;
+        setTasks((items) =>
+            items.map((item) => item.id === task.id ? { ...item, status } : item),
+        );
+
+        try {
+            await updateTask(project.id, task.id, { status });
+            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+            toast.success(status === "completed" ? "Tarefa concluída." : "Tarefa reaberta.");
+        } catch {
+            setTasks(previousTasks);
+            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+            toast.error("Não foi possível atualizar o status da tarefa.");
+        }
+    }
+
+    function selectTaskView(view: "board" | "completed") {
+        setTaskView(view);
+        setActiveMobileColumn(
+            view === "completed"
+                ? "completed"
+                : columns.find((column) => column.id !== "completed")?.id ?? "todo",
+        );
+    }
 
     function openCreateModal() {
         setSelectedTask(null);
@@ -175,6 +219,38 @@ export default function ProjectWorkspace({
         setActiveModal(null);
         setSelectedProject(null);
         setSelectedTask(null);
+    }
+
+    async function saveColumn(event: React.FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        if (!columnEditor) return;
+
+        const formData = new FormData(event.currentTarget);
+        const name = String(formData.get("name") ?? "").trim();
+        if (!name) return;
+
+        setIsSavingColumn(true);
+        try {
+            const column = columnEditor.id
+                ? await renameProjectColumn(project.id, columnEditor.id, name)
+                : await createProjectColumn(project.id, name);
+
+            setCurrentProject((current) => ({
+                ...current,
+                columns: columnEditor.id
+                    ? current.columns.map((item) =>
+                        item.id === column.id ? column : item,
+                    )
+                    : [...current.columns, column],
+            }));
+            if (!columnEditor.id) setActiveMobileColumn(column.id);
+            setColumnEditor(null);
+            toast.success(columnEditor.id ? "Coluna renomeada." : "Coluna adicionada.");
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Não foi possível salvar a coluna.");
+        } finally {
+            setIsSavingColumn(false);
+        }
     }
 
     function handleDragStart(event: DragStartEvent) {
@@ -328,9 +404,12 @@ export default function ProjectWorkspace({
             }
             setError(null);
             closeModal();
-        } catch {
-            setError("Não foi possível salvar o projeto. Tente novamente.");
-            toast.error("Não foi possível salvar o projeto. Tente novamente.");
+        } catch (error) {
+            const message = error instanceof Error
+                ? error.message
+                : "Não foi possível salvar o projeto. Tente novamente.";
+            setError(message);
+            toast.error(message);
         }
     }
 
@@ -339,18 +418,19 @@ export default function ProjectWorkspace({
         setPendingDelete("project");
     }
 
-    function confirmDelete() {
+    async function confirmDelete() {
         if (pendingDelete === "project" && selectedProject) {
-        const target = selectedProject;
-        setPendingDelete(null);
-        closeModal();
-        let undone = false;
-        const timer = window.setTimeout(async () => {
-            if (undone) return;
-            try { await deleteProject(target.id); toast.success("Projeto excluído."); router.push("/projects"); }
-            catch { toast.error("Não foi possível excluir o projeto."); }
-        }, 7000);
-        toast("Projeto será excluído em 7 segundos.", { duration: 7000, action: { label: "Desfazer", onClick: () => { undone = true; window.clearTimeout(timer); toast.success("Exclusão cancelada."); } } });
+            const target = selectedProject;
+            setPendingDelete(null);
+            closeModal();
+            try {
+                const deleted = await deleteProject(target.id);
+                showProjectDeletionToast([deleted], () => router.refresh());
+                router.push("/projects");
+            } catch (error) {
+                toast.error(error instanceof Error ? error.message : "Não foi possível excluir o projeto.");
+            }
+            return;
         }
         if (pendingDelete === "task" && selectedTask) {
             const target = selectedTask;
@@ -460,6 +540,24 @@ export default function ProjectWorkspace({
                     </span>
                 )}
             </div>
+            <div role="group" aria-label="Visualização das tarefas" className="flex gap-2">
+                <button
+                    type="button"
+                    aria-pressed={taskView === "board"}
+                    onClick={() => selectTaskView("board")}
+                    className={`rounded-lg border px-3 py-2 text-sm font-medium transition ${taskView === "board" ? "border-primary/50 bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:bg-secondary"}`}
+                >
+                    Quadro
+                </button>
+                <button
+                    type="button"
+                    aria-pressed={taskView === "completed"}
+                    onClick={() => selectTaskView("completed")}
+                    className={`rounded-lg border px-3 py-2 text-sm font-medium transition ${taskView === "completed" ? "border-primary/50 bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:bg-secondary"}`}
+                >
+                    Concluídas <span className="ml-1 rounded bg-secondary px-1.5 py-0.5 text-xs">{completedTaskCount}</span>
+                </button>
+            </div>
 
             {error && (
                 <p role="alert" className="rounded-lg border border-danger/20 bg-danger/10 px-4 py-3 text-sm text-danger">
@@ -503,11 +601,11 @@ export default function ProjectWorkspace({
                             </button>
                         </div>
                     )}
-                    <div role="tablist" aria-label="Colunas do quadro" className="mb-4 grid grid-cols-3 gap-2 md:hidden">
-                        {columns.map((column) => {
+                    <div role="tablist" aria-label="Colunas do quadro" className="mb-4 flex gap-2 overflow-x-auto md:hidden">
+                        {visibleColumns.map((column) => {
                             const Icon = column.icon;
                             const isSelected = activeMobileColumn === column.id;
-                            const count = tasksByStatus[column.id].length;
+                            const count = tasksByStatus[column.id]?.length ?? 0;
 
                             return (
                                 <button
@@ -521,10 +619,10 @@ export default function ProjectWorkspace({
                                     className={`flex min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 py-2.5 text-xs font-medium transition ${isSelected
                                         ? "border-primary/50 bg-primary/10 text-foreground"
                                         : "border-border bg-card text-muted-foreground hover:bg-secondary"
-                                        }`}
+                                        } shrink-0`}
                                 >
                                     <Icon size={14} className={column.color} />
-                                    <span className="truncate">{column.title}</span>
+                                    <span className="truncate">{column.name}</span>
                                     <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px]">{count}</span>
                                 </button>
                             );
@@ -539,9 +637,9 @@ export default function ProjectWorkspace({
                         onDragCancel={() => setActiveTaskId(null)}
                     >
                         <div className="grid min-w-0 grid-cols-1 items-start gap-5 pb-2 md:flex md:gap-5">
-                            {columns.map((column) => {
+                            {visibleColumns.map((column) => {
                                 const Icon = column.icon;
-                                const columnTasks = tasksByStatus[column.id];
+                                const columnTasks = tasksByStatus[column.id] ?? [];
 
                                 return <TaskColumn
                                     key={column.id}
@@ -549,26 +647,36 @@ export default function ProjectWorkspace({
                                     isActiveOnMobile={activeMobileColumn === column.id}
                                 >
                             {/* Column header */}
-                            <div className="mb-4 flex items-center justify-between px-1 py-1">
+                            <div className="mb-4 flex items-center justify-between gap-2 px-1 py-1">
                                 <div className="flex items-center gap-2.5">
                                     <Icon size={17} className={column.color} />
 
                                     <h2 className="text-sm font-semibold text-card-foreground">
-                                        {column.title}
+                                        {column.name}
                                     </h2>
 
                                     <span className="rounded-md bg-secondary px-2 py-0.5 text-xs text-muted-foreground">
                                         {columnTasks.length}
                                     </span>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={openCreateModal}
-                                    aria-label={`Adicionar tarefa em ${column.title}`}
-                                    className="rounded-lg border border-border p-1.5 text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground"
-                                >
-                                    <Plus size={16} />
-                                </button>
+                                <div className="flex shrink-0 items-center gap-1">
+                                    <button
+                                        type="button"
+                                        onClick={() => setColumnEditor({ id: column.id, name: column.name })}
+                                        aria-label={`Renomear coluna ${column.name}`}
+                                        className="rounded-lg border border-border p-1.5 text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground"
+                                    >
+                                        <Pencil size={14} />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={openCreateModal}
+                                        aria-label={`Adicionar tarefa em ${column.name}`}
+                                        className="rounded-lg border border-border p-1.5 text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground"
+                                    >
+                                        <Plus size={16} />
+                                    </button>
+                                </div>
                             </div>
 
                             {/* Task cards */}
@@ -583,6 +691,8 @@ export default function ProjectWorkspace({
                                                 key={task.id}
                                                 task={task}
                                                 onEdit={openEditModal}
+                                                onComplete={taskView === "board" ? (item) => void changeTaskStatus(item, "completed") : undefined}
+                                                onReopen={taskView === "completed" ? (item) => void changeTaskStatus(item, "todo") : undefined}
                                             />
                                         ))
                                     ) : (
@@ -607,6 +717,25 @@ export default function ProjectWorkspace({
                             </button>
                         </TaskColumn>;
                             })}
+                            {taskView === "board" && (
+                        <button
+                            type="button"
+                            onClick={() => setColumnEditor({ id: null, name: "" })}
+                            disabled={freeColumnLimitReached}
+                            title={freeColumnLimitReached ? "O plano Free permite uma coluna personalizada por projeto" : undefined}
+                            className="flex min-h-40 w-full shrink-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-card/40 px-5 text-center text-sm text-muted-foreground transition hover:border-primary/60 hover:bg-primary/5 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 md:min-h-56 md:w-64"
+                        >
+                            <span className="grid size-10 place-items-center rounded-full border border-current/20">
+                                <Plus size={18} />
+                            </span>
+                            <span className="font-semibold">Nova coluna</span>
+                            <span className="max-w-48 text-xs">
+                                {freeColumnLimitReached
+                                    ? "Limite do plano Free atingido"
+                                    : "Adicione uma etapa ao seu fluxo"}
+                            </span>
+                        </button>
+                            )}
                         </div>
                         <DragOverlay dropAnimation={null}>
                             {activeTask ? (
@@ -624,6 +753,7 @@ export default function ProjectWorkspace({
             <TaskModal
                 open={activeModal === "task"}
                 projectId={project.id}
+                columns={currentProject.columns}
                 task={selectedTask}
                 onClose={closeModal}
                 onSubmit={handleSubmitTask}
@@ -637,7 +767,54 @@ export default function ProjectWorkspace({
                 onSubmit={handleSubmitProject}
                 onDelete={handleDeleteProject}
             />
-            {pendingDelete && <div className="fixed inset-0 z-[70] grid place-items-center bg-black/65 p-4 backdrop-blur-sm"><section role="alertdialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl"><h2 className="text-lg font-semibold">Excluir {pendingDelete === "task" ? "tarefa" : "projeto"}?</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">{pendingDelete === "task" ? `A tarefa “${selectedTask?.title}” será removida.` : `O projeto “${selectedProject?.name}” e suas tarefas serão removidos.`} Você terá 7 segundos para desfazer.</p><div className="mt-6 flex justify-end gap-2"><button type="button" onClick={() => setPendingDelete(null)} className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary">Cancelar</button><button type="button" onClick={confirmDelete} className="rounded-lg bg-danger px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110">Excluir</button></div></section></div>}
+            {columnEditor && (
+                <div
+                    className="fixed inset-0 z-[60] grid place-items-center bg-black/65 p-4 backdrop-blur-sm"
+                    onMouseDown={(event) => {
+                        if (event.target === event.currentTarget && !isSavingColumn) {
+                            setColumnEditor(null);
+                        }
+                    }}
+                >
+                    <form
+                        onSubmit={saveColumn}
+                        className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl"
+                    >
+                        <h2 className="text-lg font-semibold">
+                            {columnEditor.id ? "Renomear coluna" : "Nova coluna"}
+                        </h2>
+                        <label className="block space-y-1.5 text-sm font-medium">
+                            Nome
+                            <input
+                                name="name"
+                                defaultValue={columnEditor.name}
+                                required
+                                maxLength={40}
+                                autoFocus
+                                className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-primary"
+                            />
+                        </label>
+                        <div className="flex justify-end gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setColumnEditor(null)}
+                                disabled={isSavingColumn}
+                                className="rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-secondary disabled:opacity-50"
+                            >
+                                Cancelar
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={isSavingColumn}
+                                className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+                            >
+                                {isSavingColumn ? "Salvando..." : "Salvar"}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
+            {pendingDelete && <div className="fixed inset-0 z-[70] grid place-items-center bg-black/65 p-4 backdrop-blur-sm"><section role="alertdialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl"><h2 className="text-lg font-semibold">Excluir {pendingDelete === "task" ? "tarefa" : "projeto"}?</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">{pendingDelete === "task" ? `A tarefa “${selectedTask?.title}” será removida. Você terá 7 segundos para desfazer.` : `O projeto “${selectedProject?.name}” e suas tarefas serão ocultados agora e excluídos permanentemente em 10 segundos. Use o botão Restaurar na notificação para cancelar.`}</p><div className="mt-6 flex justify-end gap-2"><button type="button" onClick={() => setPendingDelete(null)} className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary">Cancelar</button><button type="button" onClick={confirmDelete} className="rounded-lg bg-danger px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110">Excluir</button></div></section></div>}
         </div>
     );
 }

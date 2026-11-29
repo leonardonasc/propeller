@@ -14,7 +14,14 @@ import {
 
 import { ProjectsService } from './projects.service.js';
 import { CreateProjectDto } from './dto/create-project.dto.js';
+import { ProjectColumnDto } from './dto/project-column.dto.js';
 import { UpdateProjectDto } from './dto/update-project.dto.js';
+import { ReorderProjectsDto } from './dto/reorder-projects.dto.js';
+import {
+  BulkProjectArchiveDto,
+  BulkProjectIdsDto,
+  RestoreProjectsDto,
+} from './dto/bulk-projects.dto.js';
 import { ApiCookieAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 
 @ApiTags('Projects')
@@ -26,7 +33,7 @@ export class ProjectsController {
   @Post()
   @ApiOperation({ summary: 'Criar projeto para a conta atual' })
   @ApiResponse({ status: 201, description: 'Projeto criado.' })
-  @ApiResponse({ status: 403, description: 'Limite de projetos ativos atingido.' })
+  @ApiResponse({ status: 403, description: 'O plano Free permite até 2 projetos ativos.' })
   create(
     @Session() session: UserSession,
     @Body() dto: CreateProjectDto,
@@ -52,6 +59,47 @@ export class ProjectsController {
     return this.projectsService.findOne(session.user.id, id);
   }
 
+  @Patch('order')
+  @ApiOperation({ summary: 'Salvar a ordem personalizada dos projetos' })
+  reorder(
+    @Session() session: UserSession,
+    @Body() dto: ReorderProjectsDto,
+  ) {
+    return this.projectsService.reorder(session.user.id, dto.ids, dto.archived);
+  }
+
+  @Patch('bulk-archive')
+  @ApiOperation({ summary: 'Arquivar ou restaurar vários projetos' })
+  archiveMany(
+    @Session() session: UserSession,
+    @Body() dto: BulkProjectArchiveDto,
+  ) {
+    return this.projectsService.archiveMany(
+      session.user.id,
+      dto.ids,
+      dto.sourceArchived,
+      dto.archived,
+    );
+  }
+
+  @Post('restore')
+  @ApiOperation({ summary: 'Restaurar projetos excluídos dentro de 10 segundos' })
+  restoreMany(
+    @Session() session: UserSession,
+    @Body() dto: RestoreProjectsDto,
+  ) {
+    return this.projectsService.restoreMany(session.user.id, dto.projects);
+  }
+
+  @Post('bulk-delete')
+  @ApiOperation({ summary: 'Excluir vários projetos com período de restauração de 10 segundos' })
+  removeMany(
+    @Session() session: UserSession,
+    @Body() dto: BulkProjectIdsDto,
+  ) {
+    return this.projectsService.removeMany(session.user.id, dto.ids, dto.archived);
+  }
+
   @Patch(':id')
   @ApiOperation({ summary: 'Atualizar ou arquivar projeto' })
   @ApiResponse({ status: 404, description: 'Projeto não encontrado.' })
@@ -63,6 +111,34 @@ export class ProjectsController {
     return this.projectsService.update(
       session.user.id,
       id,
+      dto,
+    );
+  }
+
+  @Post(':id/columns')
+  @ApiOperation({ summary: 'Adicionar coluna personalizada ao projeto' })
+  @ApiResponse({ status: 403, description: 'Limite de colunas do plano atingido.' })
+  createColumn(
+    @Session() session: UserSession,
+    @Param('id') id: string,
+    @Body() dto: ProjectColumnDto,
+  ) {
+    return this.projectsService.createColumn(session.user.id, id, dto);
+  }
+
+  @Patch(':id/columns/:columnId')
+  @ApiOperation({ summary: 'Renomear coluna do projeto' })
+  @ApiResponse({ status: 404, description: 'Projeto ou coluna não encontrado.' })
+  renameColumn(
+    @Session() session: UserSession,
+    @Param('id') id: string,
+    @Param('columnId') columnId: string,
+    @Body() dto: ProjectColumnDto,
+  ) {
+    return this.projectsService.renameColumn(
+      session.user.id,
+      id,
+      columnId,
       dto,
     );
   }

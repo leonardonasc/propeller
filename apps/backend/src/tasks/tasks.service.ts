@@ -1,6 +1,6 @@
 
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { UpdateTaskDto } from './dto/update-task.dto.js';
 import { CreateTaskDto } from './dto/create-task.dto.js';
 import { DATABASE_CONNECTION } from '../database/database-connection.js';
@@ -104,9 +104,11 @@ export class TasksService {
   }
 
   async create(userId: string, projectId: string, dto: CreateTaskDto) {
-    await this.ensureProjectOwnership(userId, projectId);
-
+    const project = await this.ensureProjectOwnership(userId, projectId);
     const status = dto.status ?? 'todo';
+    if (!project.columns.some((column) => column.id === status)) {
+      throw new BadRequestException('A coluna selecionada não existe neste projeto.');
+    }
 
     return this.db.transaction(async (tx) => {
       await tx.update(schema.tasks)
@@ -137,7 +139,11 @@ export class TasksService {
     id: string,
     dto: UpdateTaskDto,
   ) {
-    await this.ensureProjectOwnership(userId, projectId);
+    const project = await this.ensureProjectOwnership(userId, projectId);
+
+    if (dto.status && !project.columns.some((column) => column.id === dto.status)) {
+      throw new BadRequestException('A coluna selecionada não existe neste projeto.');
+    }
 
     const existingTask = await this.db.query.tasks.findFirst({
       where: and(
@@ -198,13 +204,16 @@ export class TasksService {
       where: and(
         eq(schema.projects.id, projectId),
         eq(schema.projects.userId, userId),
+        isNull(schema.projects.deletedAt),
       ),
-      columns: { id: true },
+      columns: { id: true, columns: true },
     });
 
     if (!project) {
       throw new NotFoundException('Projeto não encontrado');
     }
+
+    return project;
   }
 
   private async ensureTaskOwnership(userId: string, projectId: string, taskId: string) {

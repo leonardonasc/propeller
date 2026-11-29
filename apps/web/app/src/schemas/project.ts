@@ -17,6 +17,13 @@ export const createProjectSchema = z.object({
     .optional(),
 });
 
+export const projectColumnSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  position: z.number(),
+  isCustom: z.boolean(),
+});
+
 export const updateProjectSchema = createProjectSchema.partial();
 
 export const projectSchema = z.object({
@@ -24,6 +31,8 @@ export const projectSchema = z.object({
   userId: z.string(),
   name: z.string(),
   description: z.string().nullable(),
+  columns: z.array(projectColumnSchema),
+  position: z.number(),
   tasks: z.array(taskSchema).optional(),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
@@ -31,7 +40,21 @@ export const projectSchema = z.object({
 
 export const projectsSchema = z.array(projectSchema);
 
+export const projectDeletionSchema = z.object({
+  id: z.string(),
+  deletedAt: z.coerce.date(),
+});
+
 
 export type CreateProjectInput = z.infer<typeof createProjectSchema>;
+export type ProjectColumn = z.infer<typeof projectColumnSchema>;
 export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
 export type Project = z.infer<typeof projectSchema>;
+export type ProjectDeletion = z.infer<typeof projectDeletionSchema>;
+
+export function getProjectLastActivity(project: Project): number {
+  return project.tasks?.reduce(
+    (latest, task) => Math.max(latest, task.updatedAt.getTime()),
+    project.updatedAt.getTime(),
+  ) ?? project.updatedAt.getTime();
+}

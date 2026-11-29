@@ -1,5 +1,5 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, count, desc, eq, ilike, or } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, isNull, or } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { DATABASE_CONNECTION } from '../database/database-connection.js';
 import * as schema from '../database/schema/index.js';
@@ -46,7 +46,7 @@ export class AdminService {
     }).from(schema.user).where(eq(schema.user.id, id));
     if (!user) throw new NotFoundException('Usuário não encontrado');
     const projects = await this.db.query.projects.findMany({
-      where: eq(schema.projects.userId, id),
+      where: and(eq(schema.projects.userId, id), isNull(schema.projects.deletedAt)),
       with: { tasks: true },
       orderBy: (project, { desc: sortDesc }) => [sortDesc(project.createdAt)],
     });

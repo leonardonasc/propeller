@@ -20,8 +20,8 @@ export default function ProjectCreateButton({ disabled = false }: { disabled?: b
             toast.success("Projeto criado com sucesso!")
             setIsOpen(false)
             router.push("/projects")
-        } catch (err) {
-            toast.error("Não foi possível criar o projeto")
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Não foi possível criar o projeto")
         }
     }
 

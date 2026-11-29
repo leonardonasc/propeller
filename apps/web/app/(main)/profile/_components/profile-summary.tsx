@@ -1,35 +1,33 @@
+import { UserAvatar } from "../../../../components/user-avatar";
+
 interface ProfileSummaryProps {
   name: string;
   email: string;
+  emailVerified: boolean;
+  image: string | null;
   username: string;
   role: string;
   plan: string;
 }
 
-export function ProfileSummary({ name, username, email, role, plan }: ProfileSummaryProps) {
-  const initials = name
-    .split(" ")
-    .slice(0, 2)
-    .map((part) => part[0])
-    .join("")
-    .toUpperCase();
-
+export function ProfileSummary({ name, username, email, emailVerified, image, role, plan }: ProfileSummaryProps) {
   return (
-    <div className="flex items-center gap-4 border-b border-border p-6 sm:p-8">
-      <div className="grid size-16 shrink-0 place-items-center rounded-2xl bg-primary/10 text-xl font-semibold text-primary">
-        {initials}
-      </div>
+    <div className="flex items-center gap-3 border-b border-border px-4 py-4 sm:px-5">
+      <UserAvatar name={name} image={image} className="size-12 rounded-xl text-base" />
       <div className="min-w-0">
-        <h2 className="truncate text-lg font-semibold">{name}</h2>
-       <div className="flex flex-col gap-1">
-         <p className="truncate text-sm text-muted-foreground">@{username}</p>
-        <p className="truncate text-xs text-muted-foreground/55">{email}</p>
-       </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
+        <h2 className="truncate text-base font-semibold">{name}</h2>
+        <p className="truncate text-xs text-muted-foreground">@{username}</p>
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+          <p className="truncate text-xs text-muted-foreground">{email}</p>
+          <span className={`text-[10px] ${emailVerified ? "text-success" : "text-warning"}`}>
+            {emailVerified ? "Verificado" : "Não verificado"}
+          </span>
+        </div>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-medium text-primary">
             {role === "admin" ? "Administrador" : "Usuário"}
           </span>
-          <span className="rounded-full bg-success/10 px-3 py-1 text-xs font-medium capitalize text-success">
+          <span className="rounded-full bg-success/10 px-2.5 py-0.5 text-[10px] font-medium capitalize text-success">
             Plano {plan}
           </span>
         </div>

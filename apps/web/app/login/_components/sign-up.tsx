@@ -1,12 +1,16 @@
 "use client";
 
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Eye, EyeOff } from "lucide-react";
 import z from "zod";
 import { authClient } from "../../../lib/auth-client";
 import { toast } from "sonner";
 
-
+type RegisterFormProps = {
+    onVerificationRequired: (email: string) => void;
+};
 
 const signUpSchema = z.object({
     name: z.string().min(1, { message: "O nome é obrigatório" }),
@@ -20,7 +24,9 @@ const signUpSchema = z.object({
 
 type SignUpSchema = z.infer<typeof signUpSchema>;
 
-export function RegisterForm() {
+export function RegisterForm({ onVerificationRequired }: RegisterFormProps) {
+    const [showPassword, setShowPassword] = useState(false);
+    const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
     const { register, handleSubmit, formState } = useForm<SignUpSchema>({
         resolver: zodResolver(signUpSchema),
@@ -40,7 +46,8 @@ export function RegisterForm() {
                 return;
             }
 
-            toast.success("Conta criada com sucesso!");
+            toast.success("Enviamos um código de confirmação para seu email.");
+            onVerificationRequired(email);
         } catch (error) {
             console.error("Error during sign-up:", error);
             toast.error("Não foi possível criar a conta.");
@@ -116,14 +123,26 @@ export function RegisterForm() {
                     Senha
                 </label>
 
+                <div className="relative">
                     <input
                         id="register-password"
-                    type="password"
-                    placeholder="••••••••"
-                    {...register("password", { required: "Senha é obrigatória" })}
-                    className="h-11 w-full rounded-lg border border-slate-800 bg-[#0d1424] px-3.5 text-sm text-white placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10"
-                    required
-                />
+                        type={showPassword ? "text" : "password"}
+                        autoComplete="new-password"
+                        placeholder="••••••••"
+                        {...register("password", { required: "Senha é obrigatória" })}
+                        className="h-11 w-full rounded-lg border border-slate-800 bg-[#0d1424] px-3.5 pr-11 text-sm text-white placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10"
+                        required
+                    />
+                    <button
+                        type="button"
+                        aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
+                        aria-pressed={showPassword}
+                        onClick={() => setShowPassword((visible) => !visible)}
+                        className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 transition hover:text-white"
+                    >
+                        {showPassword ? <EyeOff aria-hidden="true" size={18} /> : <Eye aria-hidden="true" size={18} />}
+                    </button>
+                </div>
                 {formState.errors.password && (
                     <p role="alert" className="text-xs text-red-400">
                         {formState.errors.password.message}
@@ -133,7 +152,18 @@ export function RegisterForm() {
 
             <div className="space-y-2">
                 <label htmlFor="register-confirm-password" className="text-sm font-medium text-slate-300">Confirmar senha</label>
-                <input id="register-confirm-password" type="password" autoComplete="new-password" placeholder="Repita sua senha" {...register("confirmPassword")} className="h-11 w-full rounded-lg border border-slate-800 bg-[#0d1424] px-3.5 text-sm text-white placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10" required />
+                <div className="relative">
+                    <input id="register-confirm-password" type={showConfirmPassword ? "text" : "password"} autoComplete="new-password" placeholder="Repita sua senha" {...register("confirmPassword")} className="h-11 w-full rounded-lg border border-slate-800 bg-[#0d1424] px-3.5 pr-11 text-sm text-white placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10" required />
+                    <button
+                        type="button"
+                        aria-label={showConfirmPassword ? "Ocultar senha de confirmação" : "Mostrar senha de confirmação"}
+                        aria-pressed={showConfirmPassword}
+                        onClick={() => setShowConfirmPassword((visible) => !visible)}
+                        className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 transition hover:text-white"
+                    >
+                        {showConfirmPassword ? <EyeOff aria-hidden="true" size={18} /> : <Eye aria-hidden="true" size={18} />}
+                    </button>
+                </div>
                 {formState.errors.confirmPassword && <p role="alert" className="text-xs text-red-400">{formState.errors.confirmPassword.message}</p>}
             </div>
 
@@ -147,4 +177,3 @@ export function RegisterForm() {
         </form>
     );
 }
-

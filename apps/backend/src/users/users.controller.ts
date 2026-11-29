@@ -2,6 +2,7 @@ import { Public, Session } from '@thallesp/nestjs-better-auth';
 import type { UserSession } from '@thallesp/nestjs-better-auth';
 import { Body, Controller, Get, Patch, Query } from '@nestjs/common';
 import { UsersService } from './users.service.js';
+import { UpdateAvatarDto } from './dto/update-avatar.dto.js';
 import { ApiCookieAuth, ApiOperation, ApiProperty, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
 
@@ -33,6 +34,12 @@ export class UsersController {
     @ApiResponse({ status: 409, description: 'Nome de usuário já está em uso.' })
     updateProfile(@Session() session: UserSession, @Body() body: UpdateProfileDto) {
         return this.usersService.updateProfile(session.user.id, body.name, body.username);
+    }
+
+    @Patch('me/avatar')
+    @ApiOperation({ summary: 'Atualizar ou remover a foto de perfil por URL HTTPS' })
+    updateAvatar(@Session() session: UserSession, @Body() body: UpdateAvatarDto) {
+        return this.usersService.updateAvatar(session.user.id, body.url);
     }
 
     @Get('session')

@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { createProjectSchema, projectSchema, projectsSchema } from "../schemas/project";
+import { createProjectSchema, projectDeletionSchema, projectSchema, projectsSchema } from "../schemas/project";
 import type { CreateProjectInput } from "../schemas/project";
 
 const api_url = process.env.API_URL;
@@ -100,5 +100,5 @@ export async function deleteProject(id: string) {
 
   const result: unknown = await response.json();
 
-  return projectSchema.parse(result);
+  return projectDeletionSchema.parse(result);
 }

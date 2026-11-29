@@ -1,16 +1,18 @@
 "use client"
 
-import { MoreHorizontal } from "lucide-react"
+import { CircleCheck, Circle, MoreHorizontal } from "lucide-react"
 import { useSortable } from "@dnd-kit/sortable"
 import type { Task } from "../../../../src/schemas/tasks"
 
 interface TaskCardProps {
     task: Task
     onEdit: (task: Task) => void
+    onComplete?: (task: Task) => void
+    onReopen?: (task: Task) => void
     isOverlay?: boolean
 }
 
-export default function TaskCard({ task, onEdit, isOverlay = false }: TaskCardProps) {
+export default function TaskCard({ task, onEdit, onComplete, onReopen, isOverlay = false }: TaskCardProps) {
     const {
         attributes,
         listeners,
@@ -61,18 +63,50 @@ export default function TaskCard({ task, onEdit, isOverlay = false }: TaskCardPr
                 </div>
 
 
-                <button
-                    type="button"
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={(event) => {
-                        event.stopPropagation();
-                        onEdit(task);
-                    }}
-                    aria-label={`Opções da tarefa ${task.title}`}
-                    className="shrink-0 rounded p-1 text-muted-foreground opacity-100 transition hover:bg-secondary hover:text-foreground sm:opacity-0 sm:group-hover:opacity-100"
-                >
-                    <MoreHorizontal size={17} />
-                </button>
+                <div className="flex shrink-0 items-center gap-1">
+                    {onComplete && !isOverlay && (
+                        <button
+                            type="button"
+                            onPointerDown={(event) => event.stopPropagation()}
+                            onClick={(event) => {
+                                event.stopPropagation();
+                                onComplete(task);
+                            }}
+                            aria-label={`Concluir tarefa ${task.title}`}
+                            title="Concluir tarefa"
+                            className="rounded p-1 text-muted-foreground transition hover:bg-success/10 hover:text-success"
+                        >
+                            <CircleCheck size={17} />
+                        </button>
+                    )}
+                    {onReopen && !isOverlay && (
+                        <button
+                            type="button"
+                            onPointerDown={(event) => event.stopPropagation()}
+                            onClick={(event) => {
+                                event.stopPropagation();
+                                onReopen(task);
+                            }}
+                            aria-label={`Reabrir tarefa ${task.title}`}
+                            title="Reabrir tarefa"
+                            className="rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
+                        >
+                            <Circle size={17} />
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onClick={(event) => {
+                            event.stopPropagation();
+                            onEdit(task);
+                        }}
+                        aria-label={`Opções da tarefa ${task.title}`}
+                        className="rounded p-1 text-muted-foreground opacity-100 transition hover:bg-secondary hover:text-foreground sm:opacity-0 sm:group-hover:opacity-100"
+                    >
+                        <MoreHorizontal size={17} />
+                    </button>
+                </div>
             </div>
 
             {task.description && (

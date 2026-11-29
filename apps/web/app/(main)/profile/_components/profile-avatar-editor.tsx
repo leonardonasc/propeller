@@ -1,0 +1,80 @@
+"use client";
+
+import { useState } from "react";
+import { LoaderCircle, UserRound } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { API_BASE_PATH } from "../../../src/services/api";
+
+export function ProfileAvatarEditor({ initialImage }: { initialImage: string | null }) {
+  const router = useRouter();
+  const [url, setUrl] = useState(initialImage ?? "");
+  const [saving, setSaving] = useState(false);
+
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      const response = await fetch(`${API_BASE_PATH}/users/me/avatar`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      if (!response.ok) {
+        const result: unknown = await response.json();
+        const message =
+          typeof result === "object" &&
+          result !== null &&
+          "message" in result &&
+          typeof result.message === "string"
+            ? result.message
+            : "Não foi possível atualizar a foto.";
+        throw new Error(message);
+      }
+
+      toast.success(url.trim() ? "Foto de perfil atualizada." : "Foto de perfil removida.");
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível atualizar a foto.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={save} className="space-y-4 rounded-xl border border-border/70 bg-background/40 p-4">
+      <div>
+        <h2 className="flex items-center gap-2 text-sm font-semibold">
+          <UserRound size={15} className="text-primary" />
+          Foto de perfil
+        </h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          A foto do Google é usada quando disponível. Você também pode informar uma URL HTTPS; deixe em branco para usar as iniciais.
+        </p>
+      </div>
+      <label className="block space-y-1.5 text-sm font-medium">
+        URL da imagem
+        <input
+          type="url"
+          inputMode="url"
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+          placeholder="https://exemplo.com/minha-foto.png"
+          maxLength={2048}
+          className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm font-normal outline-none focus:border-primary"
+        />
+      </label>
+      <div className="flex justify-end">
+        <button
+          type="submit"
+          disabled={saving || url === (initialImage ?? "")}
+          className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+        >
+          {saving && <LoaderCircle size={15} className="animate-spin" />}
+          Salvar foto
+        </button>
+      </div>
+    </form>
+  );
+}

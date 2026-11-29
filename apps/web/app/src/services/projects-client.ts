@@ -1,5 +1,10 @@
-import { createProjectSchema, projectSchema } from "../schemas/project";
-import type { CreateProjectInput } from "../schemas/project";
+import {
+    createProjectSchema,
+    projectColumnSchema,
+    projectDeletionSchema,
+    projectSchema,
+} from "../schemas/project";
+import type { CreateProjectInput, ProjectColumn, ProjectDeletion } from "../schemas/project";
 import { API_BASE_PATH } from "./api";
 
 export async function createProject(data: CreateProjectInput) {
@@ -15,12 +20,76 @@ export async function createProject(data: CreateProjectInput) {
     });
 
     if (!response.ok) {
-        throw new Error("Não foi possível criar o projeto");
+        const error: unknown = await response.json();
+        const message =
+            typeof error === "object" &&
+            error !== null &&
+            "message" in error &&
+            typeof error.message === "string"
+                ? error.message
+                : "Não foi possível criar o projeto";
+        throw new Error(message);
     }
 
     const result: unknown = await response.json();
 
     return projectSchema.parse(result);
+}
+
+export async function createProjectColumn(
+    projectId: string,
+    name: string,
+): Promise<ProjectColumn> {
+    const response = await fetch(`${API_BASE_PATH}/projects/${projectId}/columns`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+    });
+
+    if (!response.ok) {
+        const error: unknown = await response.json();
+        const message =
+            typeof error === "object" &&
+            error !== null &&
+            "message" in error &&
+            typeof error.message === "string"
+                ? error.message
+                : "Não foi possível adicionar a coluna";
+        throw new Error(message);
+    }
+
+    return projectColumnSchema.parse(await response.json());
+}
+
+export async function renameProjectColumn(
+    projectId: string,
+    columnId: string,
+    name: string,
+): Promise<ProjectColumn> {
+    const response = await fetch(
+        `${API_BASE_PATH}/projects/${projectId}/columns/${columnId}`,
+        {
+            method: "PATCH",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name }),
+        },
+    );
+
+    if (!response.ok) {
+        const error: unknown = await response.json();
+        const message =
+            typeof error === "object" &&
+            error !== null &&
+            "message" in error &&
+            typeof error.message === "string"
+                ? error.message
+                : "Não foi possível renomear a coluna";
+        throw new Error(message);
+    }
+
+    return projectColumnSchema.parse(await response.json());
 }
 
 export async function updateProject(id: string, data: Partial<CreateProjectInput>) {
@@ -42,18 +111,135 @@ export async function updateProject(id: string, data: Partial<CreateProjectInput
     return projectSchema.parse(result);
 }
 
-export async function deleteProject(id: string) {
+export async function deleteProject(id: string): Promise<ProjectDeletion> {
     const response = await fetch(`${API_BASE_PATH}/projects/${id}`, {
         method: "DELETE",
         credentials: "include",
     });
 
     if (!response.ok) {
-        throw new Error("Não foi possível excluir o projeto");
+        const result: unknown = await response.json();
+        const message =
+            typeof result === "object" &&
+            result !== null &&
+            "message" in result &&
+            typeof result.message === "string"
+                ? result.message
+                : "Não foi possível excluir o projeto.";
+        throw new Error(message);
+    }
+    return projectDeletionSchema.parse(await response.json());
+}
+
+export async function deleteProjects(
+    ids: string[],
+    archived: boolean,
+): Promise<ProjectDeletion[]> {
+    const response = await fetch(`${API_BASE_PATH}/projects/bulk-delete`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids, archived }),
+    });
+
+    if (!response.ok) {
+        const result: unknown = await response.json();
+        const message =
+            typeof result === "object" &&
+            result !== null &&
+            "message" in result &&
+            typeof result.message === "string"
+                ? result.message
+                : "Não foi possível excluir os projetos.";
+        throw new Error(message);
+    }
+
+    return projectDeletionSchema.array().parse(await response.json());
+}
+
+export async function restoreProjects(projects: ProjectDeletion[]) {
+    const response = await fetch(`${API_BASE_PATH}/projects/restore`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            projects: projects.map(({ id, deletedAt }) => ({
+                id,
+                deletedAt: deletedAt.toISOString(),
+            })),
+        }),
+    });
+
+    if (!response.ok) {
+        const result: unknown = await response.json();
+        const message =
+            typeof result === "object" &&
+            result !== null &&
+            "message" in result &&
+            typeof result.message === "string"
+                ? result.message
+                : "Não foi possível restaurar os projetos.";
+        throw new Error(message);
+    }
+}
+
+export async function setProjectsArchived(
+    ids: string[],
+    sourceArchived: boolean,
+    archived: boolean,
+) {
+    const response = await fetch(`${API_BASE_PATH}/projects/bulk-archive`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids, sourceArchived, archived }),
+    });
+
+    if (!response.ok) {
+        const result: unknown = await response.json();
+        const message =
+            typeof result === "object" &&
+            result !== null &&
+            "message" in result &&
+            typeof result.message === "string"
+                ? result.message
+                : "Não foi possível atualizar os projetos.";
+        throw new Error(message);
     }
 }
 
 export async function setProjectArchived(id: string, archived: boolean) {
     const response = await fetch(`${API_BASE_PATH}/projects/${id}`, { method: "PATCH", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ archivedAt: archived ? new Date().toISOString() : null }) });
-    if (!response.ok) throw new Error("Não foi possível atualizar o arquivamento do projeto");
+    if (!response.ok) {
+        const result: unknown = await response.json();
+        const message =
+            typeof result === "object" &&
+            result !== null &&
+            "message" in result &&
+            typeof result.message === "string"
+                ? result.message
+                : "Não foi possível atualizar o arquivamento do projeto.";
+        throw new Error(message);
+    }
+}
+
+export async function reorderProjects(ids: string[], archived: boolean) {
+    const response = await fetch(`${API_BASE_PATH}/projects/order`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids, archived }),
+    });
+
+    if (!response.ok) {
+        const result: unknown = await response.json();
+        const message =
+            typeof result === "object" &&
+            result !== null &&
+            "message" in result &&
+            typeof result.message === "string"
+                ? result.message
+                : "Não foi possível salvar a ordem dos projetos.";
+        throw new Error(message);
+    }
 }

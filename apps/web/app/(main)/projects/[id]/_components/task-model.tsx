@@ -8,8 +8,9 @@ import { createTaskComment, deleteTaskComment, getTaskComments, updateTaskCommen
 import type { TaskComment } from "../../../../src/schemas/tasks";
 import { toast } from "sonner";
 import { authClient } from "../../../../../lib/auth-client";
+import type { ProjectColumn } from "../../../../src/schemas/project";
 
-export type TaskStatus = "todo" | "in_progress" | "completed"
+export type TaskStatus = string
 export interface TaskFormData {
     title: string
     description: string
@@ -19,11 +20,12 @@ export interface TaskFormData {
 }
 interface TaskModalProps {
     open: boolean; projectId: string; onClose: () => void; onSubmit: (data: TaskFormData) => void; onDelete?: () => void;
+    columns: ProjectColumn[];
     task?: { id: string; title: string; description?: string | null; priority: "low" | "medium" | "high"; status: TaskStatus; dueDate: Date | null } | null
 }
 const initialForm: TaskFormData = { title: "", description: "", priority: "low", status: "todo", dueDate: null }
 
-export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete, task }: TaskModalProps) {
+export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete, columns, task }: TaskModalProps) {
     const [form, setForm] = useState<TaskFormData>(initialForm)
     const [comments, setComments] = useState<TaskComment[]>([])
     const [comment, setComment] = useState("")
@@ -39,14 +41,14 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
 
     useEffect(() => {
         if (!open) return;
-        setForm(task ? { title: task.title, description: task.description ?? "", status: task.status, priority: task.priority, dueDate: task.dueDate } : initialForm)
+        setForm(task ? { title: task.title, description: task.description ?? "", status: task.status, priority: task.priority, dueDate: task.dueDate } : { ...initialForm, status: columns[0]?.id ?? "todo" })
         setComments([]); setComment("");
         setEditingCommentId(null); setEditingText("");
         if (task) {
             setLoadingComments(true);
             getTaskComments(projectId, task.id).then(setComments).catch(() => toast.error("Não foi possível carregar os comentários.")).finally(() => setLoadingComments(false));
         }
-    }, [open, task, projectId])
+    }, [open, task, projectId, columns])
 
     if (!open) return null
     function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -105,7 +107,7 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                     <div className="space-y-2"><label htmlFor="task-title" className="text-sm font-medium">Título</label><input id="task-title" autoFocus required maxLength={100} value={form.title} onChange={(e) => setForm((v) => ({...v,title:e.target.value}))} placeholder="Ex.: Criar página de login" className="w-full rounded-lg border border-input bg-background px-3.5 py-3 text-base font-medium outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"/></div>
                     <div className="mt-6 space-y-2"><label htmlFor="task-description" className="flex items-center gap-2 text-sm font-semibold"><Activity size={16}/>Descrição</label><textarea id="task-description" rows={5} maxLength={1000} value={form.description} onChange={(e) => setForm((v) => ({...v,description:e.target.value}))} placeholder="Adicione uma descrição mais detalhada..." className="w-full resize-y rounded-lg border border-input bg-background px-3.5 py-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"/></div>
                     <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                        <label className="space-y-2 text-sm font-medium">Status<select value={form.status} onChange={(e) => setForm((v) => ({...v,status:e.target.value as TaskStatus}))} className="block w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"><option value="todo">A fazer</option><option value="in_progress">Em andamento</option><option value="completed">Concluído</option></select></label>
+                        <label className="space-y-2 text-sm font-medium">Coluna<select value={form.status} onChange={(e) => setForm((v) => ({...v,status:e.target.value}))} className="block w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal">{columns.map((column) => <option key={column.id} value={column.id}>{column.name}</option>)}</select></label>
                         <label className="space-y-2 text-sm font-medium">Prioridade<select value={form.priority} onChange={(e) => setForm((v) => ({...v,priority:e.target.value as TaskFormData["priority"]}))} className="block w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"><option value="low">Baixa</option><option value="medium">Média</option><option value="high">Alta</option></select></label>
                         <div className="space-y-2 text-sm font-medium sm:col-span-2"><label htmlFor="task-due-date">Data de entrega</label><div className="flex items-center gap-3"><DatePicker id="task-due-date" selected={form.dueDate} onChange={(date: Date | null) => setForm((v) => ({...v,dueDate:date}))} dateFormat="dd/MM/yyyy" placeholderText="Selecione uma data" className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm font-normal"/><button type="button" onClick={() => setForm((v) => ({...v,dueDate:null}))} className="text-sm text-muted-foreground hover:text-primary">Limpar</button></div></div>
                     </div>

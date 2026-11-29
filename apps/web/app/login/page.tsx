@@ -7,14 +7,18 @@ import { authClient } from "../../lib/auth-client";
 import { LoginForm } from "./_components/sign-in";
 import { RegisterForm } from "./_components/sign-up";
 import { GoogleOAuthButton } from "./_components/google-oauth-button";
+import { EmailVerificationForm } from "./_components/email-verification-form";
+import { ForgotPasswordForm } from "./_components/forgot-password-form";
 import AppToaster from "../../components/app-toaster";
 
 export default function AuthPage() {
   const { data: session, isPending: isLoading } = authClient.useSession();
 
-  const [activeForm, setActiveForm] = useState<"login" | "register">(
-    "login",
+  const [activeForm, setActiveForm] = useState<"login" | "register">("login");
+  const [verificationEmail, setVerificationEmail] = useState<string | null>(
+    null,
   );
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
 
   const router = useRouter();
 
@@ -57,43 +61,64 @@ export default function AuthPage() {
 
         {/* Card */}
         <div className="rounded-2xl border border-slate-800 bg-[#0d1424] p-6 shadow-2xl shadow-black/20 sm:p-8">
-          {/* Tabs */}
-          <div className="mb-7 grid grid-cols-2 rounded-lg bg-[#080d1a] p-1">
-            <button
-              type="button"
-              onClick={() => setActiveForm("login")}
-              className={[
-                "rounded-md px-3 py-2 text-sm font-medium transition",
-                activeForm === "login"
-                  ? "bg-[#172238] text-white shadow-sm"
-                  : "text-slate-400 hover:text-slate-300",
-              ].join(" ")}
-            >
-              Entrar
-            </button>
+          {verificationEmail ? (
+            <EmailVerificationForm
+              email={verificationEmail}
+              onVerified={() => {
+                setVerificationEmail(null);
+                setActiveForm("login");
+              }}
+              onBack={() => setVerificationEmail(null)}
+            />
+          ) : showForgotPassword ? (
+            <ForgotPasswordForm onBack={() => setShowForgotPassword(false)} />
+          ) : (
+            <>
+              <div className="mb-7 grid grid-cols-2 rounded-lg bg-[#080d1a] p-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveForm("login")}
+                  className={[
+                    "rounded-md px-3 py-2 text-sm font-medium transition",
+                    activeForm === "login"
+                      ? "bg-[#172238] text-white shadow-sm"
+                      : "text-slate-400 hover:text-slate-300",
+                  ].join(" ")}
+                >
+                  Entrar
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setActiveForm("register")}
-              className={[
-                "rounded-md px-3 py-2 text-sm font-medium transition",
-                activeForm === "register"
-                  ? "bg-[#172238] text-white shadow-sm"
-                  : "text-slate-400 hover:text-slate-300",
-              ].join(" ")}
-            >
-              Criar conta
-            </button>
-          </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveForm("register")}
+                  className={[
+                    "rounded-md px-3 py-2 text-sm font-medium transition",
+                    activeForm === "register"
+                      ? "bg-[#172238] text-white shadow-sm"
+                      : "text-slate-400 hover:text-slate-300",
+                  ].join(" ")}
+                >
+                  Criar conta
+                </button>
+              </div>
 
-          {activeForm === "login" ? <LoginForm /> : <RegisterForm />}
-          <div className="relative my-5 text-center">
-            <span className="relative z-10 bg-[#0d1424] px-3 text-xs text-slate-500">
-              ou
-            </span>
-            <span className="absolute inset-x-0 top-1/2 h-px bg-slate-800" />
-          </div>
-          <GoogleOAuthButton />
+              {activeForm === "login" ? (
+                <LoginForm
+                  onVerificationRequired={setVerificationEmail}
+                  onForgotPassword={() => setShowForgotPassword(true)}
+                />
+              ) : (
+                <RegisterForm onVerificationRequired={setVerificationEmail} />
+              )}
+              <div className="relative my-5 text-center">
+                <span className="relative z-10 bg-[#0d1424] px-3 text-xs text-slate-500">
+                  ou
+                </span>
+                <span className="absolute inset-x-0 top-1/2 h-px bg-slate-800" />
+              </div>
+              <GoogleOAuthButton />
+            </>
+          )}
         </div>
 
         {/* Footer */}

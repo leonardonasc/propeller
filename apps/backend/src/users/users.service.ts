@@ -29,6 +29,30 @@ export class UsersService {
     return updated;
   }
 
+  async updateAvatar(id: string, rawUrl: string) {
+    const url = rawUrl.trim();
+    let image: string | null = null;
+    if (url) {
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(url);
+      } catch {
+        throw new BadRequestException('Informe uma URL HTTPS válida.');
+      }
+      if (parsedUrl.protocol !== 'https:' || parsedUrl.username || parsedUrl.password) {
+        throw new BadRequestException('A foto deve usar uma URL HTTPS válida.');
+      }
+      image = parsedUrl.toString();
+    }
+
+    const [updated] = await this.db.update(schema.user)
+      .set({ image, updatedAt: new Date() })
+      .where(eq(schema.user.id, id))
+      .returning({ image: schema.user.image });
+    if (!updated) throw new NotFoundException('Usuário não encontrado');
+    return updated;
+  }
+
   private normalizeUsername(value: string) { return (value ?? '').trim().replace(/^@/, '').toLowerCase(); }
   private isValidUsername(value: string) { return /^[a-z0-9_]{3,20}$/.test(value); }
 

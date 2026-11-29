@@ -3,6 +3,7 @@ import {
   IsDateString,
   IsIn,
   IsNotEmpty,
+  MaxLength,
   IsOptional,
   IsString,
 } from 'class-validator';
@@ -27,12 +28,13 @@ export class CreateTaskDto {
 
   @ApiPropertyOptional({
     description: 'Status da tarefa',
-    enum: ['todo', 'in_progress', 'completed'],
     example: 'todo',
   })
   @IsOptional()
-  @IsIn(['todo', 'in_progress', 'completed'])
-  status?: 'todo' | 'in_progress' | 'completed';
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  status?: string;
 
   @ApiPropertyOptional({
     description: 'Prioridade da tarefa',

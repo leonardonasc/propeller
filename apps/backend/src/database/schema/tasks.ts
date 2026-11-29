@@ -20,11 +20,7 @@ export const tasks = pgTable("tasks", {
   title: text("title").notNull(),
   description: text("description"),
   position: integer("position").notNull().default(0),
-  status: text("status", {
-    enum: ["todo", "in_progress", "completed"],
-  })
-    .notNull()
-    .default("todo"),
+  status: text("status").notNull().default("todo"),
   priority: text("priority", {
     enum: ["low", "medium", "high"],
   })

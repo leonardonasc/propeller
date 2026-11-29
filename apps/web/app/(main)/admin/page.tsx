@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { AlertTriangle, Bell, CheckCircle2, ChevronLeft, ChevronRight, Pencil, Plus, RefreshCw, Send, ShieldCheck, Trash2, Users, X } from "lucide-react";
+import { AlertTriangle, Bell, CheckCircle2, ChevronLeft, ChevronRight, FileText, Pencil, Plus, RefreshCw, Send, ShieldCheck, Trash2, Users, X } from "lucide-react";
 import { PageHeader } from "../_components/page-header";
 import { toast } from "sonner";
 import { API_BASE_PATH } from "../../src/services/api";
 import type { RoadmapDraft, RoadmapRecord, UserDetails, UserPage, UserRecord } from "../../src/types";
+import { ChangelogManager } from "./_components/changelog-manager";
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE_PATH}${path}`, {
@@ -24,7 +25,7 @@ const buttonClass = "inline-flex h-10 items-center justify-center gap-2 rounded-
 const inputClass = "h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-primary";
 
 export default function AdminPage() {
-  const [tab, setTab] = useState<"users" | "roadmap" | "notifications">("users");
+  const [tab, setTab] = useState<"users" | "roadmap" | "changelog" | "notifications">("users");
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [totalUsers, setTotalUsers] = useState(0);
   const [page, setPage] = useState(1);
@@ -43,7 +44,8 @@ export default function AdminPage() {
   const pageSize = 10;
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("section") === "roadmap") setTab("roadmap");
+    const section = new URLSearchParams(window.location.search).get("section");
+    if (section === "roadmap" || section === "changelog") setTab(section);
   }, []);
 
   useEffect(() => {
@@ -164,6 +166,7 @@ export default function AdminPage() {
   const tabs = useMemo(() => [
     { id: "users" as const, label: "Usuários", icon: Users },
     { id: "roadmap" as const, label: "Roadmap", icon: ShieldCheck },
+    { id: "changelog" as const, label: "Changelog", icon: FileText },
     { id: "notifications" as const, label: "Notificações", icon: Bell },
   ], []);
 
@@ -197,6 +200,8 @@ export default function AdminPage() {
           <div className="flex items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">Itens do roadmap</h2><p className="mt-1 text-sm text-muted-foreground">Crie, edite e ordene o que estamos construindo.</p></div><button type="button" className={buttonClass} onClick={() => startRoadmapEdit()}><Plus size={16}/>Novo item</button></div>
           <div className="space-y-3">{roadmap.map((item) => <article key={item.id} className="flex items-start justify-between gap-4 rounded-xl border border-border bg-card p-4"><div><h3 className="font-semibold">{item.title}</h3>{item.description && <p className="mt-1 text-sm text-muted-foreground">{item.description}</p>}<p className="mt-2 text-xs capitalize text-muted-foreground">{item.category.replace("_", " ")} · {item.status.replace("_", " ")} · posição {item.position}</p></div><div className="flex shrink-0 gap-2"><button type="button" onClick={() => startRoadmapEdit(item)} aria-label={`Editar ${item.title}`} className="rounded-lg border border-border p-2 text-muted-foreground hover:bg-secondary hover:text-foreground"><Pencil size={15}/></button><button type="button" onClick={() => removeRoadmap(item)} aria-label={`Excluir ${item.title}`} className="rounded-lg border border-border p-2 text-danger hover:bg-danger/10"><Trash2 size={15}/></button></div></article>)}</div>
         </section>
+      ) : tab === "changelog" ? (
+        <ChangelogManager />
       ) : (
         <section className="max-w-2xl rounded-2xl border border-border bg-card p-5 sm:p-7">
           <div className="mb-6"><h2 className="text-lg font-semibold">Enviar notificação</h2><p className="mt-1 text-sm text-muted-foreground">A mensagem será entregue na central de notificações de todas as contas ativas.</p></div>

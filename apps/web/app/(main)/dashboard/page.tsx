@@ -3,9 +3,10 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { getProjects } from "../../src/services/projects";
 import { getUser } from "../../src/services/users";
-import type { Task } from "../../src/schemas/tasks";
+import { getProjectLastActivity } from "../../src/schemas/project";
 import type { DashboardTask } from "../../src/types";
 import { DashboardHeader } from "./_components/dashboard-header";
+import { RecentProjects } from "./_components/recent-projects";
 
 const dateLabel = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short" });
 
@@ -18,6 +19,19 @@ export default async function DashboardPage() {
   const upcomingTasks = tasks.filter((task) => task.status !== "completed" && task.dueDate && task.dueDate.getTime() > Date.now())
     .sort((a, b) => a.dueDate!.getTime() - b.dueDate!.getTime()).slice(0, 5);
   const completion = tasks.length ? Math.round((completed / tasks.length) * 100) : 0;
+  const recentProjects = [...projects]
+    .sort((first, second) => getProjectLastActivity(second) - getProjectLastActivity(first))
+    .map((project) => {
+    const projectTasks = project.tasks ?? [];
+    const done = projectTasks.filter((task) => task.status === "completed").length;
+    return {
+      id: project.id,
+      name: project.name,
+      description: project.description,
+      taskCount: projectTasks.length,
+      progress: projectTasks.length ? Math.round((done / projectTasks.length) * 100) : 0,
+    };
+  });
 
   return (
     <div className="space-y-8">
@@ -30,18 +44,7 @@ export default async function DashboardPage() {
       </section>
 
       <section className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
-        <article className="overflow-hidden rounded-2xl border border-border bg-card">
-          <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">
-            <div><h2 className="font-semibold">Seus projetos</h2><p className="mt-1 text-sm text-muted-foreground">Acompanhe o andamento do trabalho.</p></div>
-            <Link href="/projects" className="text-sm font-medium text-primary hover:underline">Ver todos</Link>
-          </div>
-          {projects.length ? <ul className="divide-y divide-border">{projects.slice(0, 5).map((project) => {
-            const projectTasks = project.tasks ?? [];
-            const done = projectTasks.filter((task) => task.status === "completed").length;
-            const progress = projectTasks.length ? Math.round(done / projectTasks.length * 100) : 0;
-            return <li key={project.id}><Link href={`/projects/${project.id}`} className="block px-5 py-4 transition hover:bg-secondary/50 sm:px-6"><div className="flex items-center justify-between gap-4"><div className="min-w-0"><h3 className="truncate text-sm font-medium">{project.name}</h3><p className="mt-1 truncate text-xs text-muted-foreground">{project.description || `${projectTasks.length} tarefas`}</p></div><span className="shrink-0 text-xs font-semibold text-muted-foreground">{progress}%</span></div><div className="mt-3 h-1.5 overflow-hidden rounded-full bg-secondary"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${progress}%` }} /></div></Link></li>;
-          })}</ul> : <div className="px-6 py-12 text-center"><FolderKanban className="mx-auto text-muted-foreground" size={24}/><p className="mt-3 text-sm font-medium">Nenhum projeto ainda</p><p className="mt-1 text-sm text-muted-foreground">Crie um projeto para começar a organizar suas tarefas.</p><Link href="/projects" className="mt-4 inline-flex text-sm font-semibold text-primary hover:underline">Criar primeiro projeto</Link></div>}
-        </article>
+        <RecentProjects projects={recentProjects} />
 
         <article className="rounded-2xl border border-border bg-card">
           <div className="border-b border-border px-5 py-4 sm:px-6"><h2 className="font-semibold">Próximos prazos</h2><p className="mt-1 text-sm text-muted-foreground">Tarefas abertas com data definida.</p></div>

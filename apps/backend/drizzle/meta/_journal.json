@@ -127,6 +127,34 @@
       "when": 1792647422480,
       "tag": "0019_admin_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795968724776,
+      "tag": "0020_project_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795969888997,
+      "tag": "0021_changelog",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1795971386737,
+      "tag": "0022_project_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795972442561,
+      "tag": "0023_project_soft_delete",
+      "breakpoints": true
     }
   ]
 }

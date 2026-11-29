@@ -1,0 +1,1 @@
+ALTER TABLE "projects" ADD COLUMN "columns" jsonb DEFAULT '[{"id":"todo","name":"A fazer","position":0,"isCustom":false},{"id":"in_progress","name":"Em andamento","position":1,"isCustom":false},{"id":"completed","name":"Concluído","position":2,"isCustom":false}]'::jsonb NOT NULL;

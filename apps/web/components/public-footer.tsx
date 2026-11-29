@@ -1,20 +1,27 @@
 import Link from "next/link"
 
-const primary = [
-  { label: "História", href: "/historia" },
+const linkGroups = [
   {
-    label: "Repositório",
-    href: "https://github.com/leonardonasc/propeller",
-    external: true,
+    title: "Explorar",
+    items: [
+      { label: "História", href: "/historia" },
+      { label: "Como funciona", href: "/#como-funciona" },
+      { label: "Recursos", href: "/#recursos" },
+      { label: "Preços", href: "/#precos" },
+    ],
   },
-  { label: "Roadmap", href: "/roadmap" },
-  { label: "Contato", href: "/contact" },
-  { label: "Blog", href: "/blog" },
-]
-
-const secondary = [
-  { label: "Política de Privacidade", href: "/privacy" },
-  { label: "Termos de Serviço", href: "/terms" },
+  {
+    title: "Dev",
+    items: [
+      {
+        label: "Repositório",
+        href: "https://github.com/leonardonasc/propeller",
+        external: true,
+      },
+      { label: "Roadmap", href: "/roadmap" },
+      { label: "Novidades", href: "/changelog" },
+    ],
+  },
 ]
 
 export default function PublicFooter() {
@@ -37,45 +44,28 @@ export default function PublicFooter() {
           </div>
 
           <div className="flex flex-col gap-x-20 gap-y-10 sm:flex-row">
-            <div>
-              <h2 className="mb-3 text-sm font-semibold text-foreground">
-                Explorar
-              </h2>
+            {linkGroups.map((group) => (
+              <div key={group.title}>
+                <h2 className="mb-3 text-sm font-semibold text-foreground">
+                  {group.title}
+                </h2>
 
-              <ul className="flex flex-col gap-y-2">
-                {primary.map((item) => (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      target={item.external ? "_blank" : undefined}
-                      rel={item.external ? "noopener noreferrer" : undefined}
-                      className="text-sm text-muted-foreground transition-colors hover:text-primary"
-                    >
-                      {item.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div>
-              <h2 className="mb-3 text-sm font-semibold text-foreground">
-                Legal
-              </h2>
-
-              <ul className="flex flex-col gap-y-2">
-                {secondary.map((item) => (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      className="text-sm text-muted-foreground transition-colors hover:text-primary"
-                    >
-                      {item.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
+                <ul className="flex flex-col gap-y-2">
+                  {group.items.map((item) => (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        target={item.external ? "_blank" : undefined}
+                        rel={item.external ? "noopener noreferrer" : undefined}
+                        className="text-sm text-muted-foreground transition-colors hover:text-primary"
+                      >
+                        {item.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
           </div>
         </div>
 

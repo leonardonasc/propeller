@@ -18,6 +18,8 @@ export default function CalendarPage() {
   const [events, setEvents] = useState<EventItem[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [eventToDelete, setEventToDelete] = useState<EventItem | null>(null);
+  const [deletingEventId, setDeletingEventId] = useState<string | null>(null);
   const start = useMemo(() => new Date(month.getFullYear(), month.getMonth(), 1), [month]);
   const end = useMemo(() => new Date(month.getFullYear(), month.getMonth() + 1, 1), [month]);
   const from = useMemo(() => new Date(start.getFullYear(), start.getMonth(), 1 - start.getDay()), [start]);
@@ -52,12 +54,15 @@ export default function CalendarPage() {
   }
 
   async function removeEvent(id: string) {
+    setDeletingEventId(id);
     try {
       const response = await fetch(`${API_BASE_PATH}/calendar/events/${id}`, { method: "DELETE", credentials: "include" });
       if (!response.ok) throw new Error();
       setEvents((items) => items.filter((item) => item.id !== id));
+      setEventToDelete(null);
       toast.success("Compromisso removido.");
     } catch { toast.error("Não foi possível remover o compromisso."); }
+    finally { setDeletingEventId(null); }
   }
 
   const selectedMonthEvents = events.filter((event) => {
@@ -78,8 +83,49 @@ export default function CalendarPage() {
         </div>;
       })}</div>
     </section>
-    <section className="space-y-2"><h2 className="text-sm font-semibold">Compromissos do mês</h2>{selectedMonthEvents.length ? selectedMonthEvents.map((event) => <article key={event.id} className="flex items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5"><div className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-center text-[10px] font-bold leading-tight text-primary">{new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(new Date(event.startsAt))}</div><div className="min-w-0 flex-1"><h3 className="truncate text-sm font-medium">{event.title}</h3><p className="text-[11px] text-muted-foreground">{formatDate(new Date(event.startsAt))}</p>{event.description && <p className="truncate text-xs text-muted-foreground">{event.description}</p>}</div><button onClick={() => void removeEvent(event.id)} aria-label="Excluir compromisso" className="rounded-md p-1.5 text-muted-foreground hover:bg-danger/10 hover:text-danger"><Trash2 size={15} /></button></article>) : <p className="rounded-lg border border-dashed border-border p-5 text-center text-xs text-muted-foreground">Nenhum compromisso neste mês.</p>}</section>
+    <section className="space-y-2"><h2 className="text-sm font-semibold">Compromissos do mês</h2>{selectedMonthEvents.length ? selectedMonthEvents.map((event) => <article key={event.id} className="flex items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5"><div className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-center text-[10px] font-bold leading-tight text-primary">{new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(new Date(event.startsAt))}</div><div className="min-w-0 flex-1"><h3 className="truncate text-sm font-medium">{event.title}</h3><p className="text-[11px] text-muted-foreground">{formatDate(new Date(event.startsAt))}</p>{event.description && <p className="truncate text-xs text-muted-foreground">{event.description}</p>}</div><button type="button" onClick={() => setEventToDelete(event)} aria-label={`Excluir compromisso ${event.title}`} className="rounded-md p-1.5 text-muted-foreground hover:bg-danger/10 hover:text-danger"><Trash2 size={15} /></button></article>) : <p className="rounded-lg border border-dashed border-border p-5 text-center text-xs text-muted-foreground">Nenhum compromisso neste mês.</p>}</section>
     {showForm && <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowForm(false); }}><form onSubmit={createEvent} className="w-full max-w-md space-y-3 rounded-xl border border-border bg-card p-5 shadow-xl"><div className="flex items-center justify-between"><h2 className="text-base font-semibold">Novo compromisso</h2><button type="button" onClick={() => setShowForm(false)} aria-label="Fechar" className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary"><X size={17} /></button></div><label className="block space-y-1 text-xs font-medium">Título<input required name="title" maxLength={160} autoFocus placeholder="Ex.: Reunião de planejamento" className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm font-normal" /></label><label className="block space-y-1 text-xs font-medium">Descrição <span className="font-normal text-muted-foreground">(opcional)</span><textarea name="description" maxLength={2000} rows={2} className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm font-normal" /></label><label className="block space-y-1 text-xs font-medium">Data e hora de início<input required name="startsAt" type="datetime-local" defaultValue={localInput(new Date(Date.now() + 3600000))} className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm font-normal" /></label><div className="flex justify-end gap-2 pt-1"><button type="button" onClick={() => setShowForm(false)} className="rounded-md border border-border px-3 py-2 text-xs">Cancelar</button><button disabled={saving} className="rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">{saving ? "Salvando..." : "Salvar"}</button></div></form></div>}
+    {eventToDelete && (
+      <div
+        className="fixed inset-0 z-[70] grid place-items-center bg-black/65 p-4 backdrop-blur-sm"
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget && !deletingEventId) {
+            setEventToDelete(null);
+          }
+        }}
+      >
+        <section
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="delete-event-title"
+          aria-describedby="delete-event-description"
+          className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl"
+        >
+          <h2 id="delete-event-title" className="text-lg font-semibold">Excluir compromisso?</h2>
+          <p id="delete-event-description" className="mt-2 text-sm text-muted-foreground">
+            “{eventToDelete.title}” será removido permanentemente da sua agenda.
+          </p>
+          <div className="mt-6 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setEventToDelete(null)}
+              disabled={Boolean(deletingEventId)}
+              className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={() => void removeEvent(eventToDelete.id)}
+              disabled={Boolean(deletingEventId)}
+              className="inline-flex items-center gap-2 rounded-lg bg-danger px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              {deletingEventId ? "Excluindo..." : "Excluir"}
+            </button>
+          </div>
+        </section>
+      </div>
+    )}
   </div>;
 }
 import "../../datepicker.css";

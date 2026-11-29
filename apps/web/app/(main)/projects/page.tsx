@@ -1,4 +1,4 @@
-import { ArchiveIcon, FolderKanban } from "lucide-react";
+import { FolderKanban } from "lucide-react";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { getProjects } from "../../src/services/projects";
@@ -15,14 +15,9 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const user = await getUser({ cookie });
   const isFree = user.plan !== "premium";
 
-  const projectActions = archived ? (
-    <Link href="/projects" className="inline-flex h-10 items-center rounded-lg border border-border bg-card px-3 text-sm font-medium transition hover:border-primary/50 hover:bg-secondary">Ver ativos</Link>
-  ) : (
-    <>
-      <Link href="/projects?archived=true" className="inline-flex h-10 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium transition hover:border-primary/50 hover:bg-secondary"><ArchiveIcon size={16} /><span>Arquivados</span></Link>
-      <ProjectCreateButton disabled={isFree && projects.length >= 3} />
-    </>
-  );
+  const projectActions = !archived && projects.length > 0
+    ? <ProjectCreateButton disabled={isFree && projects.length >= 2} />
+    : undefined;
 
   return (
     <div className="space-y-8">
@@ -31,22 +26,42 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         icon={FolderKanban}
         title={archived ? "Projetos arquivados" : "Projetos"}
         description={archived ? "Projetos guardados para consultar ou restaurar depois." : "Organize seu trabalho e acompanhe o que está sendo construído."}
+        actions={projectActions}
       />
 
-      {!archived && <p className="text-xs text-muted-foreground">{isFree ? `${projects.length} de 3 projetos ativos` : `${projects.length} projetos ativos`}</p>}
+      <nav
+        aria-label="Projetos ativos e arquivados"
+        className="flex w-fit items-center gap-1 rounded-xl border border-border bg-card p-1"
+      >
+        <Link
+          href="/projects"
+          aria-current={!archived ? "page" : undefined}
+          className={`rounded-lg px-4 py-2 text-sm font-medium transition ${!archived ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
+        >
+          Ativos
+        </Link>
+        <Link
+          href="/projects?archived=true"
+          aria-current={archived ? "page" : undefined}
+          className={`rounded-lg px-4 py-2 text-sm font-medium transition ${archived ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
+        >
+          Arquivados
+        </Link>
+      </nav>
+
+      {!archived && <p className="text-xs text-muted-foreground">{isFree ? `${projects.length} de 2 projetos ativos` : `${projects.length} projetos ativos`}</p>}
+      {!archived && isFree && projects.length >= 2 && (
+        <p role="status" className="rounded-lg border border-warning/20 bg-warning/5 px-4 py-3 text-sm text-muted-foreground">
+          Você atingiu o limite do plano Free. Arquive um projeto para liberar uma vaga.
+        </p>
+      )}
 
       {projects.length ? (
-        <ProjectList projects={projects} archived={archived} toolbarActions={projectActions} />
+        <ProjectList projects={projects} archived={archived} />
       ) : archived ? (
-        <>
-          <div className="flex justify-end">{projectActions}</div>
-          <div className="rounded-xl border border-dashed border-border bg-card px-6 py-12 text-center"><p className="font-medium">Nenhum projeto arquivado</p><p className="mt-1 text-sm text-muted-foreground">Quando arquivar um projeto, ele aparecerá aqui.</p></div>
-        </>
+        <div className="rounded-xl border border-dashed border-border bg-card px-6 py-12 text-center"><p className="font-medium">Nenhum projeto arquivado</p><p className="mt-1 text-sm text-muted-foreground">Quando arquivar um projeto, ele aparecerá aqui.</p></div>
       ) : (
-        <>
-          <div className="flex justify-end"><Link href="/projects?archived=true" className="inline-flex h-10 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium transition hover:border-primary/50 hover:bg-secondary"><ArchiveIcon size={16} /><span>Arquivados</span></Link></div>
-          <EmptyProjects />
-        </>
+        <EmptyProjects />
       )}
     </div>
   );

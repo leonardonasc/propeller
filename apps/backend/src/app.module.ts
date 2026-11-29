@@ -6,6 +6,8 @@ import { AuthGuard, AuthModule } from '@thallesp/nestjs-better-auth';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { emailOTP } from 'better-auth/plugins';
+import { Resend } from 'resend';
 
 import { DatabaseModule } from './database/database.module.js';
 import { DATABASE_CONNECTION } from './database/database-connection.js';
@@ -17,6 +19,8 @@ import { AdminModule } from './admin/admin.module.js';
 import { AccountBanGuard } from './auth/guards/account-ban.guard.js';
 import { CalendarModule } from './calendar/calendar.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
+import { ChangelogModule } from './changelog/changelog.module.js';
+import { sendAuthOTP } from './auth/send-auth-otp.js';
 
 @Module({
   imports: [
@@ -34,6 +38,16 @@ import { NotificationsModule } from './notifications/notifications.module.js';
         const googleClientSecret = configService.get<string>(
           'GOOGLE_CLIENT_SECRET',
         );
+        const resend = new Resend(
+          configService.getOrThrow<string>('RESEND_API_KEY'),
+        );
+        const resendFromEmail =
+          configService.getOrThrow<string>('RESEND_FROM_EMAIL');
+        const isProduction =
+          configService.get<string>('NODE_ENV', 'development') === 'production';
+        const resendDevelopmentRecipient = isProduction
+          ? undefined
+          : configService.getOrThrow<string>('RESEND_DEV_TO');
 
         if (Boolean(googleClientId) !== Boolean(googleClientSecret)) {
           throw new Error(
@@ -79,6 +93,22 @@ import { NotificationsModule } from './notifications/notifications.module.js';
 
             emailAndPassword: {
               enabled: true,
+              requireEmailVerification: true,
+            },
+
+            emailVerification: {
+              sendOnSignUp: true,
+              sendOnSignIn: true,
+              autoSignInAfterVerification: true,
+            },
+
+            account: {
+              accountLinking: {
+                enabled: true,
+                trustedProviders: ['google'],
+                disableImplicitLinking: false,
+                requireLocalEmailVerified: true,
+              },
             },
 
             trustedOrigins: [configService.getOrThrow('UI_URL')],
@@ -92,6 +122,21 @@ import { NotificationsModule } from './notifications/notifications.module.js';
                   },
                 }
               : {}),
+            plugins: [
+              emailOTP({
+                overrideDefaultEmailVerification: true,
+                otpLength: 6,
+                expiresIn: 300,
+                allowedAttempts: 5,
+                async sendVerificationOTP({ email, otp, type }) {
+                  await sendAuthOTP(resend, resendFromEmail, {
+                    email: resendDevelopmentRecipient ?? email,
+                    otp,
+                    type,
+                  });
+                },
+              }),
+            ],
           }),
         };
       },
@@ -110,6 +155,8 @@ import { NotificationsModule } from './notifications/notifications.module.js';
     CalendarModule,
 
     NotificationsModule,
+
+    ChangelogModule,
   ],
 
   controllers: [],

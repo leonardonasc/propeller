@@ -1,11 +1,17 @@
 "use client";
 
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Eye, EyeOff } from "lucide-react";
 import z from "zod";
 import { authClient } from "../../../lib/auth-client";
 import { toast } from "sonner";
 
+type LoginFormProps = {
+    onVerificationRequired: (email: string) => void;
+    onForgotPassword: () => void;
+};
 
 const signInSchema = z.object({
     email: z.string().email({ message: "Email inválido" }),
@@ -14,7 +20,8 @@ const signInSchema = z.object({
 
 type SignInSchema = z.infer<typeof signInSchema>;
 
-export function LoginForm() {
+export function LoginForm({ onVerificationRequired, onForgotPassword }: LoginFormProps) {
+    const [showPassword, setShowPassword] = useState(false);
 
     const { register, handleSubmit, formState } = useForm<SignInSchema>({
         resolver: zodResolver(signInSchema),
@@ -29,6 +36,11 @@ export function LoginForm() {
             });
 
             if (error) {
+                if (error.code === "EMAIL_NOT_VERIFIED") {
+                    toast.info("Enviamos um código para confirmar seu email.");
+                    onVerificationRequired(email);
+                    return;
+                }
                 toast.error(error.message || "Não foi possível realizar o login.");
                 return;
             }
@@ -75,19 +87,41 @@ export function LoginForm() {
                     Senha
                 </label>
 
+                <div className="relative">
                     <input
                         id="password"
-                    type="password"
-                    placeholder="••••••••"
-                    {...register("password", { required: "Senha é obrigatória" })}
-                    className="h-11 w-full rounded-lg border border-slate-800 bg-[#0d1424] px-3.5 text-sm text-white placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10"
-                    required
-                />
+                        type={showPassword ? "text" : "password"}
+                        autoComplete="current-password"
+                        placeholder="••••••••"
+                        {...register("password", { required: "Senha é obrigatória" })}
+                        className="h-11 w-full rounded-lg border border-slate-800 bg-[#0d1424] px-3.5 pr-11 text-sm text-white placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10"
+                        required
+                    />
+                    <button
+                        type="button"
+                        aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
+                        aria-pressed={showPassword}
+                        onClick={() => setShowPassword((visible) => !visible)}
+                        className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 transition hover:text-white"
+                    >
+                        {showPassword ? <EyeOff aria-hidden="true" size={18} /> : <Eye aria-hidden="true" size={18} />}
+                    </button>
+                </div>
                 {formState.errors.password && (
                     <p role="alert" className="text-xs text-red-400">
                         {formState.errors.password.message}
                     </p>
                 )}
+            </div>
+
+            <div className="-mt-2 flex justify-end">
+                <button
+                    type="button"
+                    onClick={onForgotPassword}
+                    className="text-sm font-medium text-blue-400 transition hover:text-blue-300"
+                >
+                    Esqueci minha senha
+                </button>
             </div>
 
             <button

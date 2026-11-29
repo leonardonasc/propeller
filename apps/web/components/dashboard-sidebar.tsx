@@ -24,6 +24,7 @@ import { authClient } from "../lib/auth-client";
 import Link from "next/link";
 import { ThemePicker } from "./theme-picker";
 import { API_BASE_PATH } from "../app/src/services/api";
+import { UserAvatar } from "./user-avatar";
 
 const navigationItems = [
   {
@@ -108,16 +109,6 @@ export function DashboardSidebar() {
     setIsOpen(false);
     router.push(href);
   };
-
-  const initials =
-    userName !== "Meu perfil"
-      ? userName
-        .split(" ")
-        .map((name) => name[0])
-        .slice(0, 2)
-        .join("")
-        .toUpperCase()
-      : "PL";
 
   return (
     <>
@@ -283,9 +274,11 @@ export function DashboardSidebar() {
               aria-expanded={isUserMenuOpen}
               className="group flex w-full items-center gap-2.5 rounded-lg px-1.5 py-2 text-left transition hover:bg-secondary"
             >
-              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
-                {initials}
-              </span>
+              <UserAvatar
+                name={userName}
+                image={session?.user.image}
+                className="size-8 rounded-full text-[10px]"
+              />
 
               <span className="min-w-0 flex-1">
                 <strong className="block truncate text-xs font-semibold text-card-foreground">

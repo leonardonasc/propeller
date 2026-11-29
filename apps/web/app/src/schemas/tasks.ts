@@ -7,7 +7,7 @@ export const createTaskSchema = z.object({
         .max(200, { message: 'A descrição da tarefa deve ter no máximo 200 caracteres' })
         .optional(),
     position: z.number().int().nonnegative().optional(),
-    status: z.enum(['todo', 'in_progress', 'completed'], { message: 'O status da tarefa deve ser "todo", "in_progress" ou "completed"' }),
+    status: z.string().min(1, { message: 'Selecione uma coluna para a tarefa' }),
     priority: z.enum(['low', 'medium', 'high'], { message: 'A prioridade da tarefa deve ser "low", "medium" ou "high"' }),
     dueDate: z.date().optional().nullable().default(new Date()),
     projectId: z.string(),
@@ -20,7 +20,7 @@ export const taskSchema = z.object({
     title: z.string(),
     description: z.string().nullable(),
     position: z.number(),
-    status: z.enum(['todo', 'in_progress', 'completed']),
+    status: z.string(),
     priority: z.enum(['low', 'medium', 'high']),
     dueDate: z.coerce.date().nullable(),
     projectId: z.string(),
