@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { AlertTriangle, Bell, CheckCircle2, ChevronLeft, ChevronRight, FileText, Pencil, Plus, RefreshCw, Send, ShieldCheck, Trash2, Users, X } from "lucide-react";
 import { PageHeader } from "../_components/page-header";
+import { UserAvatar } from "../../../components/user-avatar";
 import { toast } from "sonner";
 import { API_BASE_PATH } from "../../src/services/api";
 import type { RoadmapDraft, RoadmapRecord, UserDetails, UserPage, UserRecord } from "../../src/types";
@@ -25,6 +27,7 @@ const buttonClass = "inline-flex h-10 items-center justify-center gap-2 rounded-
 const inputClass = "h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-primary";
 
 export default function AdminPage() {
+  const router = useRouter();
   const [tab, setTab] = useState<"users" | "roadmap" | "changelog" | "notifications">("users");
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [totalUsers, setTotalUsers] = useState(0);
@@ -128,6 +131,21 @@ export default function AdminPage() {
     finally { setSaving(false); }
   }
 
+  async function resetSelectedUserAvatar() {
+    if (!selectedUser?.image || saving) return;
+    setSaving(true);
+    try {
+      await api(`/admin/users/${selectedUser.id}/avatar`, { method: "DELETE" });
+      setSelectedUser((current) => current ? { ...current, image: null } : current);
+      router.refresh();
+      toast.success("Imagem do usuário resetada.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível resetar a imagem do usuário.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function startRoadmapEdit(item?: RoadmapRecord) {
     setEditingRoadmapId(item?.id ?? null);
     setRoadmapDraft(item ? { title: item.title, description: item.description ?? "", status: item.status, category: item.category, position: item.position } : {
@@ -209,7 +227,207 @@ export default function AdminPage() {
         </section>
       )}
 
-      {(loadingUser || selectedUser) && <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-3" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedUser(null); }}><section role="dialog" aria-modal="true" aria-labelledby="admin-user-title" className="max-h-[90dvh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-border bg-card p-5 text-left shadow-2xl sm:p-7">{loadingUser ? <p className="py-10 text-center text-sm text-muted-foreground">Carregando usuário…</p> : selectedUser && <><div className="mb-5 flex items-start justify-between gap-4"><div><h2 id="admin-user-title" className="text-xl font-semibold">Editar usuário</h2><p className="mt-1 text-sm text-muted-foreground">Confira os projetos e atualize os dados da conta.</p>{selectedUser.deletedAt && <p className="mt-2 text-xs font-semibold text-danger">Conta desativada · dados preservados</p>}</div><button type="button" aria-label="Fechar" onClick={() => setSelectedUser(null)} className="rounded-lg p-2 text-muted-foreground hover:bg-secondary"><X size={18}/></button></div><div className="mb-4 flex flex-wrap gap-2">{selectedUser.deletedAt ? <button type="button" onClick={() => void reactivateSelectedUser()} disabled={saving} className="inline-flex h-9 items-center gap-2 rounded-lg border border-success/40 px-3 text-sm font-medium text-success hover:bg-success/10 disabled:opacity-50"><CheckCircle2 size={14}/>Reativar conta</button> : <button type="button" onClick={() => setDeleteChoice("soft")} className="inline-flex h-9 items-center gap-2 rounded-lg border border-danger/40 px-3 text-sm font-medium text-danger hover:bg-danger/10"><Trash2 size={14}/>Desativar conta</button>}<button type="button" onClick={() => setDeleteChoice("permanent")} className="inline-flex h-9 items-center rounded-lg px-3 text-sm font-medium text-danger underline underline-offset-4">Excluir permanentemente</button></div><form onSubmit={saveUser} className="grid gap-4 sm:grid-cols-2"><label className="space-y-1.5 text-sm font-medium">Nome<input name="name" defaultValue={selectedUser.name} required maxLength={100} className={inputClass}/></label><label className="space-y-1.5 text-sm font-medium">E-mail<input name="email" type="email" defaultValue={selectedUser.email} required className={inputClass}/></label><label className="space-y-1.5 text-sm font-medium">Permissão<select name="role" defaultValue={selectedUser.role} className={inputClass}><option value="user">Usuário</option><option value="admin">Administrador</option></select></label><label className="space-y-1.5 text-sm font-medium">Plano<select name="plan" defaultValue={selectedUser.plan} className={inputClass}><option value="free">Free</option><option value="premium">Premium</option></select></label><label className="space-y-1.5 text-sm font-medium sm:col-span-2">Banimento<select name="banType" defaultValue={selectedUser.isBanned && (!selectedUser.bannedUntil || new Date(selectedUser.bannedUntil).getTime() > Date.now()) ? selectedUser.bannedUntil ? "custom" : "permanent" : "none"} className={inputClass}><option value="none">Sem banimento</option><option value="3d">3 dias</option><option value="7d">7 dias</option><option value="30d">30 dias</option><option value="custom">Até uma data</option><option value="permanent">Permanente</option></select></label><label className="space-y-1.5 text-sm font-medium sm:col-span-2">Banir até<input name="bannedUntil" type="datetime-local" defaultValue={selectedUser.bannedUntil && new Date(selectedUser.bannedUntil).getTime() > Date.now() ? new Date(selectedUser.bannedUntil).toISOString().slice(0,16) : ""} className={inputClass}/><span className="block text-xs font-normal text-muted-foreground">Preencha esta data quando o banimento for temporário.</span></label><div className="flex justify-end gap-2 sm:col-span-2"><button type="button" className={buttonClass} onClick={() => setSelectedUser(null)}>Cancelar</button><button type="submit" disabled={saving} className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">{saving ? "Salvando…" : "Salvar alterações"}</button></div></form><div className="mt-7 border-t border-border pt-5"><h3 className="font-semibold">Projetos ({selectedUser.projects.length})</h3>{selectedUser.projects.length ? <ul className="mt-3 space-y-2">{selectedUser.projects.map((project) => <li key={project.id} className="flex items-center justify-between gap-4 rounded-lg border border-border bg-background/50 px-3 py-2.5"><span className="min-w-0"><span className="block font-medium">{project.name}</span><code className="mt-1 block break-all font-mono text-[11px] text-muted-foreground">ID: {project.id}</code></span><span className="shrink-0 text-xs text-muted-foreground">{project.tasks.length} tarefas</span></li>)}</ul> : <p className="mt-2 text-sm text-muted-foreground">Este usuário ainda não criou projetos.</p>}</div></>}</section></div>}
+      {(loadingUser || selectedUser) && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-3"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setSelectedUser(null);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="admin-user-title"
+            className="max-h-[90dvh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-border bg-card p-5 text-left shadow-2xl sm:p-7"
+          >
+            {loadingUser ? (
+              <p className="py-10 text-center text-sm text-muted-foreground">Carregando usuário…</p>
+            ) : selectedUser ? (
+              <>
+                <div className="mb-5 flex items-start justify-between gap-4">
+                  <div>
+                    <h2 id="admin-user-title" className="text-xl font-semibold">Editar usuário</h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Confira os projetos e atualize os dados da conta.
+                    </p>
+                    {selectedUser.deletedAt && (
+                      <p className="mt-2 text-xs font-semibold text-danger">
+                        Conta desativada · dados preservados
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Fechar"
+                    onClick={() => setSelectedUser(null)}
+                    className="rounded-lg p-2 text-muted-foreground hover:bg-secondary"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+
+                <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-border p-3">
+                  <UserAvatar
+                    name={selectedUser.name}
+                    image={selectedUser.image}
+                    className="size-12 rounded-xl text-base"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium">Imagem do perfil</p>
+                    <p className="text-xs text-muted-foreground">
+                      {selectedUser.image ? "Foto personalizada" : "Usando iniciais"}
+                    </p>
+                  </div>
+                  {selectedUser.image && (
+                    <button
+                      type="button"
+                      onClick={() => void resetSelectedUserAvatar()}
+                      disabled={saving}
+                      aria-label={`Resetar imagem de ${selectedUser.name}`}
+                      className={buttonClass}
+                    >
+                      <RefreshCw size={14} />
+                      Resetar imagem
+                    </button>
+                  )}
+                </div>
+
+                <div className="mb-4 flex flex-wrap gap-2">
+                  {selectedUser.deletedAt ? (
+                    <button
+                      type="button"
+                      onClick={() => void reactivateSelectedUser()}
+                      disabled={saving}
+                      className="inline-flex h-9 items-center gap-2 rounded-lg border border-success/40 px-3 text-sm font-medium text-success hover:bg-success/10 disabled:opacity-50"
+                    >
+                      <CheckCircle2 size={14} />
+                      Reativar conta
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setDeleteChoice("soft")}
+                      className="inline-flex h-9 items-center gap-2 rounded-lg border border-danger/40 px-3 text-sm font-medium text-danger hover:bg-danger/10"
+                    >
+                      <Trash2 size={14} />
+                      Desativar conta
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDeleteChoice("permanent")}
+                    className="inline-flex h-9 items-center rounded-lg px-3 text-sm font-medium text-danger underline underline-offset-4"
+                  >
+                    Excluir permanentemente
+                  </button>
+                </div>
+
+                <form onSubmit={saveUser} className="grid gap-4 sm:grid-cols-2">
+                  <label className="space-y-1.5 text-sm font-medium">
+                    Nome
+                    <input name="name" defaultValue={selectedUser.name} required maxLength={100} className={inputClass} />
+                  </label>
+                  <label className="space-y-1.5 text-sm font-medium">
+                    E-mail
+                    <input name="email" type="email" defaultValue={selectedUser.email} required className={inputClass} />
+                  </label>
+                  <label className="space-y-1.5 text-sm font-medium">
+                    Permissão
+                    <select name="role" defaultValue={selectedUser.role} className={inputClass}>
+                      <option value="user">Usuário</option>
+                      <option value="admin">Administrador</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1.5 text-sm font-medium">
+                    Plano
+                    <select name="plan" defaultValue={selectedUser.plan} className={inputClass}>
+                      <option value="free">Free</option>
+                      <option value="premium">Premium</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1.5 text-sm font-medium sm:col-span-2">
+                    Banimento
+                    <select
+                      name="banType"
+                      defaultValue={
+                        selectedUser.isBanned && (!selectedUser.bannedUntil || new Date(selectedUser.bannedUntil).getTime() > Date.now())
+                          ? selectedUser.bannedUntil
+                            ? "custom"
+                            : "permanent"
+                          : "none"
+                      }
+                      className={inputClass}
+                    >
+                      <option value="none">Sem banimento</option>
+                      <option value="3d">3 dias</option>
+                      <option value="7d">7 dias</option>
+                      <option value="30d">30 dias</option>
+                      <option value="custom">Até uma data</option>
+                      <option value="permanent">Permanente</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1.5 text-sm font-medium sm:col-span-2">
+                    Banir até
+                    <input
+                      name="bannedUntil"
+                      type="datetime-local"
+                      defaultValue={
+                        selectedUser.bannedUntil && new Date(selectedUser.bannedUntil).getTime() > Date.now()
+                          ? new Date(selectedUser.bannedUntil).toISOString().slice(0, 16)
+                          : ""
+                      }
+                      className={inputClass}
+                    />
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      Preencha esta data quando o banimento for temporário.
+                    </span>
+                  </label>
+                  <div className="flex justify-end gap-2 sm:col-span-2">
+                    <button type="button" className={buttonClass} onClick={() => setSelectedUser(null)}>
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+                    >
+                      {saving ? "Salvando…" : "Salvar alterações"}
+                    </button>
+                  </div>
+                </form>
+
+                <div className="mt-7 border-t border-border pt-5">
+                  <h3 className="font-semibold">Projetos ({selectedUser.projects.length})</h3>
+                  {selectedUser.projects.length ? (
+                    <ul className="mt-3 space-y-2">
+                      {selectedUser.projects.map((project) => (
+                        <li
+                          key={project.id}
+                          className="flex items-center justify-between gap-4 rounded-lg border border-border bg-background/50 px-3 py-2.5"
+                        >
+                          <span className="min-w-0">
+                            <span className="block font-medium">{project.name}</span>
+                            <code className="mt-1 block break-all font-mono text-[11px] text-muted-foreground">
+                              ID: {project.id}
+                            </code>
+                          </span>
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            {project.tasks.length} tarefas
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      Este usuário ainda não criou projetos.
+                    </p>
+                  )}
+                </div>
+              </>
+            ) : null}
+          </section>
+        </div>
+      )}
 
       {roadmapDraft && <div className="fixed inset-0 z-[60] grid place-items-center bg-black/60 p-3" onMouseDown={(event) => { if (event.target === event.currentTarget) setRoadmapDraft(null); }}><form onSubmit={saveRoadmap} className="w-full max-w-xl space-y-4 rounded-2xl border border-border bg-card p-6 shadow-2xl"><div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{editingRoadmapId ? "Editar item" : "Novo item do roadmap"}</h2><button type="button" onClick={() => setRoadmapDraft(null)} aria-label="Fechar" className="rounded-lg p-2 text-muted-foreground hover:bg-secondary"><X size={17}/></button></div><label className="block space-y-1.5 text-sm font-medium">Título<input value={roadmapDraft.title} onChange={(e) => setRoadmapDraft({...roadmapDraft,title:e.target.value})} required maxLength={50} className={inputClass}/></label><label className="block space-y-1.5 text-sm font-medium">Descrição<textarea value={roadmapDraft.description ?? ""} onChange={(e) => setRoadmapDraft({...roadmapDraft,description:e.target.value})} maxLength={1000} rows={3} className="w-full rounded-lg border border-input bg-background p-3 text-sm outline-none focus:border-primary"/></label><div className="grid gap-3 sm:grid-cols-3"><label className="space-y-1.5 text-sm font-medium">Status<select value={roadmapDraft.status} onChange={(e) => setRoadmapDraft({...roadmapDraft,status:e.target.value as RoadmapDraft["status"]})} className={inputClass}><option value="planned">Planejado</option><option value="in_progress">Em andamento</option><option value="completed">Concluído</option></select></label><label className="space-y-1.5 text-sm font-medium">Categoria<select value={roadmapDraft.category} onChange={(e) => setRoadmapDraft({...roadmapDraft,category:e.target.value as RoadmapDraft["category"]})} className={inputClass}><option value="feature">Funcionalidade</option><option value="improvement">Melhoria</option><option value="bug">Correção</option></select></label><label className="space-y-1.5 text-sm font-medium">Posição<input type="number" value={roadmapDraft.position} onChange={(e) => setRoadmapDraft({...roadmapDraft,position:Number(e.target.value)})} className={inputClass}/></label></div><div className="flex justify-end gap-2"><button type="button" className={buttonClass} onClick={() => setRoadmapDraft(null)}>Cancelar</button><button type="submit" disabled={saving} className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">Salvar</button></div></form></div>}
       {deleteChoice && selectedUser && <div className="fixed inset-0 z-[70] grid place-items-center bg-black/70 p-4"><section role="alertdialog" aria-modal="true" aria-labelledby="delete-user-title" className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-card p-6 shadow-2xl"><div className="flex items-start gap-3"><AlertTriangle className="mt-0.5 shrink-0 text-danger"/><div><h2 id="delete-user-title" className="font-semibold">{deleteChoice === "permanent" ? "Excluir usuário permanentemente?" : "Desativar usuário?"}</h2><p className="mt-2 text-sm text-muted-foreground">{deleteChoice === "permanent" ? `A conta de ${selectedUser.name}, incluindo projetos e dados associados, será apagada sem possibilidade de recuperação.` : `${selectedUser.name} perderá o acesso; os dados da conta serão mantidos.`}</p></div></div><div className="flex justify-end gap-2"><button type="button" className={buttonClass} disabled={saving} onClick={() => setDeleteChoice(null)}>Cancelar</button><button type="button" disabled={saving} onClick={deleteSelectedUser} className="h-10 rounded-lg bg-danger px-4 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Excluindo…" : deleteChoice === "permanent" ? "Excluir permanentemente" : "Desativar conta"}</button></div></section></div>}

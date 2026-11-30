@@ -39,6 +39,7 @@ export class AdminService {
       email: schema.user.email,
       role: schema.user.role,
       plan: schema.user.plan,
+      image: schema.user.image,
       isBanned: schema.user.isBanned,
       bannedUntil: schema.user.bannedUntil,
       deletedAt: schema.user.deletedAt,
@@ -51,6 +52,15 @@ export class AdminService {
       orderBy: (project, { desc: sortDesc }) => [sortDesc(project.createdAt)],
     });
     return { ...user, projects };
+  }
+
+  async resetUserAvatar(id: string) {
+    const [updated] = await this.db.update(schema.user)
+      .set({ image: null, updatedAt: new Date() })
+      .where(eq(schema.user.id, id))
+      .returning({ image: schema.user.image });
+    if (!updated) throw new NotFoundException('Usuário não encontrado');
+    return updated;
   }
 
   async updateUser(adminId: string, id: string, dto: UpdateAdminUserDto) {
