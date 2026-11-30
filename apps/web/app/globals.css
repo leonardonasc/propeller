@@ -98,23 +98,23 @@
 
 #main-app[data-theme="discord"] {
   color-scheme: dark;
-  --background: #313338;
+  --background: #27282c;
   --foreground: #dbdee1;
-  --card: #2b2d31;
+  --card: #313338;
   --card-foreground: #f2f3f5;
-  --popover: #232428;
+  --popover: #1e1f22;
   --popover-foreground: #f2f3f5;
   --primary: #5865f2;
   --primary-text: #a5adff;
   --primary-foreground: #ffffff;
-  --secondary: #383a40;
+  --secondary: #3e4148;
   --secondary-foreground: #dbdee1;
   --muted: #2b2d31;
-  --muted-foreground: #b5bac1;
-  --accent: #404249;
+  --muted-foreground: #c2c5cb;
+  --accent: #454850;
   --accent-foreground: #ffffff;
-  --border: #3f4147;
-  --input: #3f4147;
+  --border: #4b4e56;
+  --input: #4b4e56;
   --ring: #5865f2;
   --success: #23a559;
   --warning: #f0b232;

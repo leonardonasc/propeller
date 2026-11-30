@@ -1,4 +1,3 @@
-import { headers } from "next/headers";
 import Link from "next/link";
 import { CalendarDays, KeyRound, UserRound } from "lucide-react";
 import { getUser } from "../../src/services/users";
@@ -8,8 +7,7 @@ import { ProfileAvatarEditor } from "./_components/profile-avatar-editor";
 import { PageHeader } from "../_components/page-header";
 
 export default async function ProfilePage() {
-  const cookie = (await headers()).get("cookie") || "";
-  const user = await getUser({ cookie });
+  const user = await getUser();
 
   if (!user) return <p className="text-muted-foreground">Usuário não encontrado.</p>;
 

@@ -1,4 +1,3 @@
-import { headers } from "next/headers"
 import { getProjectById } from "../../../src/services/projects"
 import { getUser } from "../../../src/services/users"
 import  ProjectWorkspace  from "./_components/project-workspace"
@@ -9,10 +8,9 @@ interface PageProps {
 
 export default async function ProjectOverviewPage({ params }: PageProps) {
   const { id } = await params
-  const cookie = (await headers()).get("cookie") || ""
   const [project, user] = await Promise.all([
     getProjectById(id),
-    getUser({ cookie }),
+    getUser(),
   ])
 
   return <ProjectWorkspace project={project} isPremium={user.plan === "premium"} />

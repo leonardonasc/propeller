@@ -100,7 +100,7 @@ const columnStyles: Record<string, Pick<ColumnView, "icon" | "color">> = {
 
 interface TaskColumnProps {
     column: ColumnView;
-    children: ReactNode;
+    children: (reorderControls: ReactNode) => ReactNode;
     isActiveOnMobile: boolean;
     showReorderControls: boolean;
     isSortable: boolean;
@@ -134,6 +134,40 @@ function TaskColumn({
         disabled: !isSortable,
     });
 
+    const reorderControls = showReorderControls && (
+        <>
+            <button
+                type="button"
+                onClick={onMoveLeft}
+                disabled={!canMoveLeft}
+                aria-label={`Mover a coluna ${column.name} para a esquerda`}
+                className="rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:cursor-default disabled:opacity-40 md:hidden"
+            >
+                <ChevronLeft size={16} aria-hidden="true" />
+            </button>
+            <button
+                type="button"
+                onClick={onMoveRight}
+                disabled={!canMoveRight}
+                aria-label={`Mover a coluna ${column.name} para a direita`}
+                className="rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:cursor-default disabled:opacity-40 md:hidden"
+            >
+                <ChevronRight size={16} aria-hidden="true" />
+            </button>
+            <button
+                type="button"
+                {...attributes}
+                {...listeners}
+                disabled={!isSortable}
+                aria-label={`Mover a coluna ${column.name}`}
+                title="Arraste para reordenar a coluna"
+                className="hidden rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:cursor-default disabled:opacity-40 md:inline-flex"
+            >
+                <GripVertical size={16} aria-hidden="true" />
+            </button>
+        </>
+    );
+
     return (
         <section
             ref={setNodeRef}
@@ -152,40 +186,7 @@ function TaskColumn({
                 : "border-border bg-card"
                 } ${isDragging ? "relative z-10 opacity-60" : ""} md:flex`}
         >
-            {showReorderControls && (
-                <div className="mb-1 flex justify-end gap-1">
-                    <button
-                        type="button"
-                        onClick={onMoveLeft}
-                        disabled={!canMoveLeft}
-                        aria-label={`Mover a coluna ${column.name} para a esquerda`}
-                        className="rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:cursor-default disabled:opacity-40 md:hidden"
-                    >
-                        <ChevronLeft size={16} aria-hidden="true" />
-                    </button>
-                    <button
-                        type="button"
-                        onClick={onMoveRight}
-                        disabled={!canMoveRight}
-                        aria-label={`Mover a coluna ${column.name} para a direita`}
-                        className="rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:cursor-default disabled:opacity-40 md:hidden"
-                    >
-                        <ChevronRight size={16} aria-hidden="true" />
-                    </button>
-                    <button
-                        type="button"
-                        {...attributes}
-                        {...listeners}
-                        disabled={!isSortable}
-                        aria-label={`Mover a coluna ${column.name}`}
-                        title="Arraste para reordenar a coluna"
-                        className="hidden rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:cursor-default disabled:opacity-40 md:inline-flex"
-                    >
-                        <GripVertical size={16} aria-hidden="true" />
-                    </button>
-                </div>
-            )}
-            {children}
+            {children(reorderControls)}
         </section>
     );
 }
@@ -231,7 +232,7 @@ export default function ProjectWorkspace({
     const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
     const [activeMobileColumn, setActiveMobileColumn] = useState<TaskStatus>("todo");
     const [pendingDelete, setPendingDelete] = useState<"task" | "project" | null>(null);
-    const [showCompleteAllDialog, setShowCompleteAllDialog] = useState(false);
+    const [columnToCompleteAll, setColumnToCompleteAll] = useState<string | null>(null);
     const [isCompletingAll, setIsCompletingAll] = useState(false);
     const [isReorderingColumns, setIsReorderingColumns] = useState(false);
     const [columnEditor, setColumnEditor] = useState<{ id: string | null; name: string } | null>(null);
@@ -265,7 +266,10 @@ export default function ProjectWorkspace({
         return grouped;
     }, [columns, tasks]);
     const completedTaskCount = tasksByStatus.completed?.length ?? 0;
-    const openTaskCount = tasks.length - completedTaskCount;
+    const completingColumn = columns.find((column) => column.id === columnToCompleteAll);
+    const completingTaskCount = columnToCompleteAll
+        ? tasksByStatus[columnToCompleteAll]?.length ?? 0
+        : 0;
 
     async function changeTaskStatus(task: Task, status: TaskStatus) {
         const previousTasks = tasks;
@@ -309,15 +313,21 @@ export default function ProjectWorkspace({
     }
 
     async function confirmCompleteAll() {
-        if (isCompletingAll || openTaskCount === 0) return;
+        const columnId = columnToCompleteAll;
+        if (!columnId || isCompletingAll) return;
+        const columnTaskCount = tasksByStatus[columnId]?.length ?? 0;
+        if (columnTaskCount === 0) {
+            setColumnToCompleteAll(null);
+            return;
+        }
 
         setIsCompletingAll(true);
         try {
-            const completion = await completeAllTasks(project.id);
-            setShowCompleteAllDialog(false);
+            const completion = await completeAllTasks(project.id, columnId);
+            setColumnToCompleteAll(null);
             if (completion.tasks.length === 0) {
                 void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
-                toast("Todas as tarefas já estão concluídas.");
+                toast("Não há mais tarefas abertas nesta coluna.");
                 return;
             }
 
@@ -339,7 +349,7 @@ export default function ProjectWorkspace({
             );
             void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
             toast.success(
-                `${completion.tasks.length} ${completion.tasks.length === 1 ? "tarefa concluída" : "tarefas concluídas"}.`,
+                `${completion.tasks.length} ${completion.tasks.length === 1 ? "tarefa concluída" : "tarefas concluídas"} na coluna ${completingColumn?.name ?? "selecionada"}.`,
                 {
                     duration: 10_000,
                     action: {
@@ -679,6 +689,7 @@ export default function ProjectWorkspace({
             } else {
                 const newProject = await createProject(data);
                 setCurrentProject(newProject);
+                window.dispatchEvent(new Event("propeller:projects-changed"));
                 toast.success("Projeto criado com sucesso!");
             }
             setError(null);
@@ -704,7 +715,11 @@ export default function ProjectWorkspace({
             closeModal();
             try {
                 const deleted = await deleteProject(target.id);
-                showProjectDeletionToast([deleted], () => router.refresh());
+                window.dispatchEvent(new Event("propeller:projects-changed"));
+                showProjectDeletionToast([deleted], () => {
+                    window.dispatchEvent(new Event("propeller:projects-changed"));
+                    router.refresh();
+                });
                 router.push("/projects");
             } catch (error) {
                 toast.error(error instanceof Error ? error.message : "Não foi possível excluir o projeto.");
@@ -735,9 +750,13 @@ export default function ProjectWorkspace({
     }
 
     async function handleSubmitTask(data: TaskFormData) {
+        const normalizedData = {
+            ...data,
+            description: data.description.trim() || null,
+        };
         try {
             if (selectedTask) {
-                const updatedTask = await updateTask(project.id, selectedTask.id, data);
+                const updatedTask = await updateTask(project.id, selectedTask.id, normalizedData);
                 setTasks((prevTasks) =>
                     prevTasks.map((task) =>
                         task.id === updatedTask.id ? updatedTask : task,
@@ -749,7 +768,7 @@ export default function ProjectWorkspace({
                 toast.success("Tarefa atualizada com sucesso!");
             } else {
                 const newTask = await createTask(project.id, {
-                    ...data,
+                    ...normalizedData,
                     // todo: get priority
                     priority: "low",
                     projectId: project.id,
@@ -785,17 +804,6 @@ export default function ProjectWorkspace({
                 className="shrink-0"
                 actions={(
                     <>
-                        {taskView === "board" && openTaskCount > 0 && (
-                            <button
-                                type="button"
-                                onClick={() => setShowCompleteAllDialog(true)}
-                                disabled={isCompletingAll || taskQuery.isPending}
-                                className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium text-foreground shadow-sm transition hover:border-primary/50 hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-60"
-                            >
-                                <CheckCheck size={16} />
-                                Concluir todas
-                            </button>
-                        )}
                         <button
                             type="button"
                             onClick={() => openEditProjectModal(currentProject)}
@@ -948,6 +956,8 @@ export default function ProjectWorkspace({
                                     onMoveLeft={() => moveColumn(column.id, -1)}
                                     onMoveRight={() => moveColumn(column.id, 1)}
                                 >
+                            {(reorderControls) => (
+                                <>
                             {/* Column header */}
                             <div className="mb-4 flex items-center justify-between gap-2 px-1 py-1">
                                 <div className="flex items-center gap-2.5">
@@ -962,6 +972,18 @@ export default function ProjectWorkspace({
                                     </span>
                                 </div>
                                 <div className="flex shrink-0 items-center gap-1">
+                                    {taskView === "board" && columnTasks.length > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setColumnToCompleteAll(column.id)}
+                                            disabled={isCompletingAll || taskQuery.isPending}
+                                            aria-label={`Concluir todas as tarefas em ${column.name}`}
+                                            title="Concluir todas as tarefas desta coluna"
+                                            className="rounded-lg border border-border p-1.5 text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                                        >
+                                            <CheckCheck size={14} aria-hidden="true" />
+                                        </button>
+                                    )}
                                     <button
                                         type="button"
                                         onClick={() => setColumnEditor({ id: column.id, name: column.name })}
@@ -978,6 +1000,7 @@ export default function ProjectWorkspace({
                                     >
                                         <Plus size={16} />
                                     </button>
+                                    {reorderControls}
                                 </div>
                             </div>
 
@@ -1017,6 +1040,8 @@ export default function ProjectWorkspace({
                                 <Plus size={15} />
                                 Adicionar tarefa
                             </button>
+                                </>
+                            )}
                         </TaskColumn>;
                             })}
                             {taskView === "board" && (
@@ -1118,7 +1143,7 @@ export default function ProjectWorkspace({
                 </div>
             )}
             {pendingDelete && <div className="fixed inset-0 z-[70] grid place-items-center bg-black/65 p-4 backdrop-blur-sm"><section role="alertdialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl"><h2 className="text-lg font-semibold">Excluir {pendingDelete === "task" ? "tarefa" : "projeto"}?</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">{pendingDelete === "task" ? `A tarefa “${selectedTask?.title}” será removida. Você terá 7 segundos para desfazer.` : `O projeto “${selectedProject?.name}” e suas tarefas serão ocultados agora e excluídos permanentemente em 10 segundos. Use o botão Restaurar na notificação para cancelar.`}</p><div className="mt-6 flex justify-end gap-2"><button type="button" onClick={() => setPendingDelete(null)} className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary">Cancelar</button><button type="button" onClick={confirmDelete} className="rounded-lg bg-danger px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110">Excluir</button></div></section></div>}
-            {showCompleteAllDialog && (
+            {columnToCompleteAll && completingColumn && (
                 <div className="fixed inset-0 z-[70] grid place-items-center bg-black/65 p-4 backdrop-blur-sm">
                     <section
                         role="alertdialog"
@@ -1128,15 +1153,15 @@ export default function ProjectWorkspace({
                         className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl"
                     >
                         <h2 id="complete-all-title" className="text-lg font-semibold">
-                            Concluir todas as tarefas?
+                            Concluir todas as tarefas desta coluna?
                         </h2>
                         <p id="complete-all-description" className="mt-2 text-sm leading-6 text-muted-foreground">
-                            {openTaskCount} {openTaskCount === 1 ? "tarefa aberta será movida" : "tarefas abertas serão movidas"} para Concluídas. Você poderá desfazer por 10 segundos.
+                            {completingTaskCount} {completingTaskCount === 1 ? "tarefa aberta será movida" : "tarefas abertas serão movidas"} da coluna {completingColumn.name} para Concluídas. Você poderá desfazer por 10 segundos.
                         </p>
                         <div className="mt-6 flex justify-end gap-2">
                             <button
                                 type="button"
-                                onClick={() => setShowCompleteAllDialog(false)}
+                                onClick={() => setColumnToCompleteAll(null)}
                                 disabled={isCompletingAll}
                                 className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary disabled:opacity-50"
                             >
@@ -1145,7 +1170,7 @@ export default function ProjectWorkspace({
                             <button
                                 type="button"
                                 onClick={() => void confirmCompleteAll()}
-                                disabled={isCompletingAll || openTaskCount === 0}
+                                disabled={isCompletingAll || completingTaskCount === 0}
                                 className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:cursor-wait disabled:opacity-50"
                             >
                                 {isCompletingAll ? "Concluindo..." : "Confirmar"}

@@ -1,6 +1,5 @@
 import { CheckCircle2, CircleAlert, ClipboardList, FolderKanban, ListTodo } from "lucide-react";
 import Link from "next/link";
-import { headers } from "next/headers";
 import { getProjects } from "../../src/services/projects";
 import { getUser } from "../../src/services/users";
 import { getProjectLastActivity } from "../../src/schemas/project";
@@ -11,8 +10,7 @@ import { RecentProjects } from "./_components/recent-projects";
 const dateLabel = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short" });
 
 export default async function DashboardPage() {
-  const cookie = (await headers()).get("cookie") || "";
-  const [user, projects] = await Promise.all([getUser({ cookie }), getProjects()]);
+  const [user, projects] = await Promise.all([getUser(), getProjects()]);
   const tasks = projects.flatMap((project) => (project.tasks ?? []).map((task) => ({ ...task, projectName: project.name, projectId: project.id })));
   const completed = tasks.filter((task) => task.status === "completed").length;
   const dueTasks = tasks.filter((task) => task.status !== "completed" && task.dueDate && task.dueDate.getTime() <= Date.now());
@@ -20,7 +18,10 @@ export default async function DashboardPage() {
     .sort((a, b) => a.dueDate!.getTime() - b.dueDate!.getTime()).slice(0, 5);
   const completion = tasks.length ? Math.round((completed / tasks.length) * 100) : 0;
   const recentProjects = [...projects]
-    .sort((first, second) => getProjectLastActivity(second) - getProjectLastActivity(first))
+    .sort((first, second) =>
+      Number(second.isPinned) - Number(first.isPinned) ||
+      getProjectLastActivity(second) - getProjectLastActivity(first),
+    )
     .map((project) => {
     const projectTasks = project.tasks ?? [];
     const done = projectTasks.filter((task) => task.status === "completed").length;
@@ -28,6 +29,7 @@ export default async function DashboardPage() {
       id: project.id,
       name: project.name,
       description: project.description,
+      isPinned: project.isPinned,
       taskCount: projectTasks.length,
       progress: projectTasks.length ? Math.round((done / projectTasks.length) * 100) : 0,
     };

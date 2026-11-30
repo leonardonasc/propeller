@@ -57,6 +57,21 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  async countActive(userId: string) {
+    const [{ value }] = await this.db
+      .select({ value: count() })
+      .from(schema.projects)
+      .where(
+        and(
+          eq(schema.projects.userId, userId),
+          isNull(schema.projects.archivedAt),
+          isNull(schema.projects.deletedAt),
+        ),
+      );
+
+    return { activeProjectCount: value };
+  }
+
   async findOne(userId: string, id: string) {
   const project = await this.db.query.projects.findFirst({
     where: and(

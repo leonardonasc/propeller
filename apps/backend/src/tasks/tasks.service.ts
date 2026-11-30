@@ -133,7 +133,7 @@ export class TasksService {
     });
   }
 
-  async completeAll(userId: string, projectId: string) {
+  async completeAll(userId: string, projectId: string, columnId: string) {
     return this.db.transaction(async (tx) => {
       const [project] = await tx
         .select({ id: schema.projects.id, columns: schema.projects.columns })
@@ -151,6 +151,12 @@ export class TasksService {
       if (!project.columns.some((column) => column.id === 'completed')) {
         throw new BadRequestException('Este projeto não tem uma coluna de tarefas concluídas.');
       }
+      if (
+        columnId === 'completed' ||
+        !project.columns.some((column) => column.id === columnId)
+      ) {
+        throw new BadRequestException('A coluna selecionada não é válida.');
+      }
 
       const openTasks = await tx
         .select({
@@ -162,7 +168,7 @@ export class TasksService {
         .where(
           and(
             eq(schema.tasks.projectId, projectId),
-            ne(schema.tasks.status, 'completed'),
+            eq(schema.tasks.status, columnId),
           ),
         )
         .orderBy(asc(schema.tasks.position))

@@ -5,6 +5,7 @@ export const createTaskSchema = z.object({
         .max(50, { message: 'O título da tarefa deve ter no máximo 50 caracteres' }),
     description: z.string()
         .max(200, { message: 'A descrição da tarefa deve ter no máximo 200 caracteres' })
+        .nullable()
         .optional(),
     position: z.number().int().nonnegative().optional(),
     status: z.string().min(1, { message: 'Selecione uma coluna para a tarefa' }),

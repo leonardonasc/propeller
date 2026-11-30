@@ -21,10 +21,11 @@ export class CreateTaskDto {
   @ApiPropertyOptional({
     description: 'Descrição da tarefa',
     example: 'Criar login com e-mail e senha',
+    nullable: true,
   })
   @IsOptional()
   @IsString()
-  description?: string;
+  description?: string | null;
 
   @ApiPropertyOptional({
     description: 'Status da tarefa',

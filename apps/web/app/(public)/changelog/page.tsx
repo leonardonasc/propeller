@@ -10,7 +10,7 @@ export default async function ChangelogPage() {
   const entries = await getChangelog();
 
   return (
-    <main className="py-8">
+    <main className="px-4 py-8 sm:px-0">
       <header className="mb-8">
         <p className="mb-2 text-sm font-medium text-primary">Changelog</p>
         <h1 className="text-3xl font-semibold tracking-tight">Novidades do Propeller</h1>

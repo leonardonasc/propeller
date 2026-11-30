@@ -50,6 +50,13 @@ export class ProjectsController {
     return this.projectsService.findAll(session.user.id, archived === 'true');
   }
 
+  @Get('count')
+  @ApiOperation({ summary: 'Contar os projetos ativos da conta atual' })
+  @ApiResponse({ status: 200, description: 'Quantidade de projetos ativos.' })
+  countActive(@Session() session: UserSession) {
+    return this.projectsService.countActive(session.user.id);
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Obter projeto e tarefas por ID' })
   @ApiResponse({ status: 404, description: 'Projeto não encontrado.' })

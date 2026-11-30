@@ -79,16 +79,43 @@ export function DashboardSidebar() {
 
   useEffect(() => {
     let cancelled = false;
-    const loadCount = () => {
-      fetch(`${API_BASE_PATH}/projects`, { credentials: "include", cache: "no-store" })
-        .then((response) => response.ok ? response.json() as Promise<unknown[]> : [])
-        .then((projects) => { if (!cancelled) setActiveProjectCount(projects.length); })
-        .catch(() => { if (!cancelled) setActiveProjectCount(null); });
+    const loadCount = async () => {
+      try {
+        const response = await fetch(`${API_BASE_PATH}/projects/count`, {
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (!response.ok) {
+          throw new Error("Não foi possível carregar a quantidade de projetos.");
+        }
+
+        const result: unknown = await response.json();
+        if (
+          typeof result !== "object" ||
+          result === null ||
+          !("activeProjectCount" in result) ||
+          typeof result.activeProjectCount !== "number" ||
+          !Number.isInteger(result.activeProjectCount) ||
+          result.activeProjectCount < 0
+        ) {
+          throw new Error("A resposta da quantidade de projetos é inválida.");
+        }
+
+        if (!cancelled) setActiveProjectCount(result.activeProjectCount);
+      } catch (error) {
+        console.error("Failed to load active project count:", error);
+        if (!cancelled) setActiveProjectCount(null);
+      }
     };
-    loadCount();
+    void loadCount();
     window.addEventListener("propeller:projects-changed", loadCount);
-    return () => { cancelled = true; window.removeEventListener("propeller:projects-changed", loadCount); };
-  }, [pathname]);
+    window.addEventListener("focus", loadCount);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("propeller:projects-changed", loadCount);
+      window.removeEventListener("focus", loadCount);
+    };
+  }, []);
 
   const handleLogout = async () => {
     if (isLoggingOut) return;

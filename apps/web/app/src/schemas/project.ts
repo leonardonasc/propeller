@@ -33,6 +33,7 @@ export const projectSchema = z.object({
   description: z.string().nullable(),
   columns: z.array(projectColumnSchema),
   position: z.number(),
+  isPinned: z.boolean().default(false),
   archivedAt: z.coerce.date().nullable(),
   tasks: z.array(taskSchema).optional(),
   createdAt: z.coerce.date(),

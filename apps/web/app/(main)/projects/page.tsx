@@ -1,7 +1,6 @@
 import { FolderKanban } from "lucide-react";
 import Link from "next/link";
-import { headers } from "next/headers";
-import { getProjects } from "../../src/services/projects";
+import { getActiveProjectCount, getProjects } from "../../src/services/projects";
 import { getUser } from "../../src/services/users";
 import ProjectCreateButton from "./project-create-button";
 import { EmptyProjects } from "./_components/empty-projects";
@@ -12,15 +11,22 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const params = await searchParams;
   const view = params.view === "all" ? "all" : params.archived === "true" ? "archived" : "active";
   const archived = view === "archived";
-  const allProjects = view === "all"
-    ? await Promise.all([getProjects(), getProjects(true)])
-    : null;
-  const projects = allProjects
-    ? [...allProjects[0], ...allProjects[1]]
-    : await getProjects(archived);
-  const activeProjectCount = allProjects?.[0].length ?? (archived ? 0 : projects.length);
-  const cookie = (await headers()).get("cookie") || "";
-  const user = await getUser({ cookie });
+  const projectsRequest = view === "all"
+    ? Promise.all([getProjects(), getProjects(true)]).then(([active, archivedProjects]) => ({
+        projects: [...active, ...archivedProjects],
+        activeProjectCount: active.length,
+      }))
+    : archived
+      ? Promise.all([getProjects(true), getActiveProjectCount()]).then(([projects, activeProjectCount]) => ({
+          projects,
+          activeProjectCount,
+        }))
+      : getProjects().then((projects) => ({
+          projects,
+          activeProjectCount: projects.length,
+        }));
+  const [projectData, user] = await Promise.all([projectsRequest, getUser()]);
+  const { projects, activeProjectCount } = projectData;
   const isFree = user.plan !== "premium";
 
   const projectActions = view !== "archived" && projects.length > 0
@@ -32,6 +38,34 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     : archived
       ? "Projetos guardados para consultar ou restaurar depois."
       : "Organize seu trabalho e acompanhe o que está sendo construído.";
+  const projectTabs = (
+    <nav
+      aria-label="Filtrar projetos"
+      className="flex w-fit shrink-0 items-center gap-1 rounded-xl border border-border bg-card p-1"
+    >
+      <Link
+        href="/projects"
+        aria-current={view === "active" ? "page" : undefined}
+        className={`rounded-lg px-1.5 py-2 text-sm font-medium transition sm:px-3 ${view === "active" ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
+      >
+        Ativos ({activeProjectCount})
+      </Link>
+      <Link
+        href="/projects?archived=true"
+        aria-current={view === "archived" ? "page" : undefined}
+        className={`rounded-lg px-1.5 py-2 text-sm font-medium transition sm:px-3 ${view === "archived" ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
+      >
+        Arquivados
+      </Link>
+      <Link
+        href="/projects?view=all"
+        aria-current={view === "all" ? "page" : undefined}
+        className={`rounded-lg px-1.5 py-2 text-sm font-medium transition sm:px-3 ${view === "all" ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
+      >
+        Todos
+      </Link>
+    </nav>
+  );
 
   return (
     <div className="space-y-8">
@@ -43,34 +77,6 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         actions={projectActions}
       />
 
-      <nav
-        aria-label="Filtrar projetos"
-        className="flex w-fit items-center gap-1 rounded-xl border border-border bg-card p-1"
-      >
-        <Link
-          href="/projects"
-          aria-current={view === "active" ? "page" : undefined}
-          className={`rounded-lg px-4 py-2 text-sm font-medium transition ${view === "active" ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
-        >
-          Ativos
-        </Link>
-        <Link
-          href="/projects?archived=true"
-          aria-current={view === "archived" ? "page" : undefined}
-          className={`rounded-lg px-4 py-2 text-sm font-medium transition ${view === "archived" ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
-        >
-          Arquivados
-        </Link>
-        <Link
-          href="/projects?view=all"
-          aria-current={view === "all" ? "page" : undefined}
-          className={`rounded-lg px-4 py-2 text-sm font-medium transition ${view === "all" ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
-        >
-          Todos
-        </Link>
-      </nav>
-
-      {view !== "archived" && <p className="text-xs text-muted-foreground">{isFree ? `${activeProjectCount} de 2 projetos ativos` : `${activeProjectCount} projetos ativos`}</p>}
       {view !== "archived" && isFree && activeProjectCount >= 2 && (
         <p role="status" className="rounded-lg border border-warning/20 bg-warning/5 px-4 py-3 text-sm text-muted-foreground">
           Você atingiu o limite do plano Free. Arquive um projeto para liberar uma vaga.
@@ -78,11 +84,16 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       )}
 
       {projects.length ? (
-        <ProjectList key={view} projects={projects} view={view} />
-      ) : archived ? (
-        <div className="rounded-xl border border-dashed border-border bg-card px-6 py-12 text-center"><p className="font-medium">Nenhum projeto arquivado</p><p className="mt-1 text-sm text-muted-foreground">Quando arquivar um projeto, ele aparecerá aqui.</p></div>
+        <ProjectList key={view} projects={projects} view={view} toolbarStart={projectTabs} />
       ) : (
-        <EmptyProjects />
+        <>
+          {projectTabs}
+          {archived ? (
+            <div className="rounded-xl border border-dashed border-border bg-card px-6 py-12 text-center"><p className="font-medium">Nenhum projeto arquivado</p><p className="mt-1 text-sm text-muted-foreground">Quando arquivar um projeto, ele aparecerá aqui.</p></div>
+          ) : (
+            <EmptyProjects />
+          )}
+        </>
       )}
     </div>
   );

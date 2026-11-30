@@ -8,6 +8,7 @@ export interface RecentProject {
   id: string;
   name: string;
   description: string | null;
+  isPinned: boolean;
   taskCount: number;
   progress: number;
 }

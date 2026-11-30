@@ -7,9 +7,9 @@ export class UpdateTaskDto extends PartialType(CreateTaskDto) {
   @IsOptional() @IsString() @IsNotEmpty()
   title?: string;
 
-  @ApiPropertyOptional({ example: 'Detalhes atualizados da tarefa.' })
-  @IsOptional() @IsString() @IsNotEmpty()
-  description?: string;
+  @ApiPropertyOptional({ example: 'Detalhes atualizados da tarefa.', nullable: true })
+  @IsOptional() @IsString()
+  description?: string | null;
 
   @ApiPropertyOptional({ example: 'todo' })
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(100)

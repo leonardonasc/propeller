@@ -1,6 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  REQUEST_USER_CONTEXT_HEADER,
+  requestUserAuthorizationSchema,
+  requestUserContextSchema,
+} from "./app/src/schemas/request-user-context";
+
+const MAX_USER_CONTEXT_HEADER_LENGTH = 4096;
 
 export async function middleware(request: NextRequest) {
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.delete(REQUEST_USER_CONTEXT_HEADER);
+
   const { pathname } = request.nextUrl;
   const protectedRoutes = ["/dashboard", "/projects", "/profile", "/admin"];
   const isProtectedRoute = protectedRoutes.some((route) => pathname.startsWith(route));
@@ -21,19 +31,33 @@ export async function middleware(request: NextRequest) {
           cache: "no-store",
         });
         if (response.ok) {
-          const user = await response.json();
-          if (pathname !== "/" && pathname.startsWith("/admin") && user.role !== "admin") {
+          const userResponse: unknown = await response.json();
+          const authorizationResult = requestUserAuthorizationSchema.safeParse(userResponse);
+          if (authorizationResult.success) {
+            const user = authorizationResult.data;
+            if (pathname !== "/" && pathname.startsWith("/admin") && user.role !== "admin") {
+              return NextResponse.redirect(new URL("/dashboard", request.url));
+            }
+            if (user.isDeactivated) {
+              return NextResponse.redirect(new URL("/banned?disabled=1", request.url));
+            }
+            const bannedUntil = user.bannedUntil ? new Date(user.bannedUntil) : null;
+            const isBanActive = user.isBanned && (!bannedUntil || bannedUntil.getTime() > Date.now());
+            if (pathname !== "/" && isBanActive) {
+              const banUrl = new URL("/banned", request.url);
+              if (bannedUntil) banUrl.searchParams.set("until", bannedUntil.toISOString());
+              return NextResponse.redirect(banUrl);
+            }
+          } else if (pathname.startsWith("/admin")) {
             return NextResponse.redirect(new URL("/dashboard", request.url));
           }
-          if (user.isDeactivated) {
-            return NextResponse.redirect(new URL("/banned?disabled=1", request.url));
-          }
-          const bannedUntil = user.bannedUntil ? new Date(user.bannedUntil) : null;
-          const isBanActive = user.isBanned && (!bannedUntil || bannedUntil.getTime() > Date.now());
-          if (pathname !== "/" && isBanActive) {
-            const banUrl = new URL("/banned", request.url);
-            if (bannedUntil) banUrl.searchParams.set("until", bannedUntil.toISOString());
-            return NextResponse.redirect(banUrl);
+
+          const userResult = requestUserContextSchema.safeParse(userResponse);
+          if (userResult.success) {
+            const serializedContext = encodeURIComponent(JSON.stringify(userResult.data));
+            if (serializedContext.length <= MAX_USER_CONTEXT_HEADER_LENGTH) {
+              requestHeaders.set(REQUEST_USER_CONTEXT_HEADER, serializedContext);
+            }
           }
         }
       } catch {
@@ -42,7 +66,7 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  return NextResponse.next();
+  return NextResponse.next({ request: { headers: requestHeaders } });
 }
 
 export const config = {

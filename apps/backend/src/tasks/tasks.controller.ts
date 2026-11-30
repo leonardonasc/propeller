@@ -1,8 +1,8 @@
 import { Session } from '@thallesp/nestjs-better-auth';
 import type { UserSession } from '@thallesp/nestjs-better-auth';
-import { ApiCookieAuth, ApiOperation, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiOperation, ApiProperty, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestjs/common';
 import { IsString, IsNotEmpty, MaxLength } from 'class-validator';
 import { TasksService } from './tasks.service.js';
 import { CreateTaskDto } from './dto/create-task.dto.js';
@@ -37,12 +37,14 @@ export class TasksController {
   }
 
   @Post('complete-all')
-  @ApiOperation({ summary: 'Concluir todas as tarefas abertas do projeto' })
+  @ApiOperation({ summary: 'Concluir todas as tarefas abertas de uma coluna' })
+  @ApiQuery({ name: 'columnId', required: true, description: 'ID da coluna de origem das tarefas.' })
   completeAll(
     @Session() session: UserSession,
     @Param('projectId') projectId: string,
+    @Query('columnId') columnId: string,
   ) {
-    return this.tasksService.completeAll(session.user.id, projectId);
+    return this.tasksService.completeAll(session.user.id, projectId, columnId);
   }
 
   @Post('complete-all/undo')

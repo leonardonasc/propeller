@@ -19,10 +19,16 @@ async function throwTaskRequestError(response: Response, fallback: string): Prom
     throw new Error(message);
 }
 
-export async function completeAllTasks(projectId: string): Promise<BulkTaskCompletion> {
+export async function completeAllTasks(
+    projectId: string,
+    columnId: string,
+): Promise<BulkTaskCompletion> {
     const response = await fetch(
-        `${API_BASE_PATH}/projects/${projectId}/tasks/complete-all`,
-        { method: "POST", credentials: "include" },
+        `${API_BASE_PATH}/projects/${projectId}/tasks/complete-all?columnId=${encodeURIComponent(columnId)}`,
+        {
+            method: "POST",
+            credentials: "include",
+        },
     );
     if (!response.ok) {
         return throwTaskRequestError(response, "Não foi possível concluir as tarefas.");

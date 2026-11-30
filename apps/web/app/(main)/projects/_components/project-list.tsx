@@ -17,7 +17,6 @@ import { toast } from "sonner";
 import { getProjectLastActivity, type Project } from "../../../src/schemas/project";
 import {
   deleteProjects,
-  reorderProjects,
   setProjectsArchived,
 } from "../../../src/services/projects-client";
 import { ProjectCard } from "./project-card";
@@ -29,8 +28,7 @@ type SortMode =
   | "created-oldest"
   | "name-asc"
   | "name-desc"
-  | "most-tasks"
-  | "custom";
+  | "most-tasks";
 type ProjectListView = "active" | "archived" | "all";
 
 const sortOptions: { value: SortMode; label: string }[] = [
@@ -40,7 +38,6 @@ const sortOptions: { value: SortMode; label: string }[] = [
   { value: "name-asc", label: "Nome: A–Z" },
   { value: "name-desc", label: "Nome: Z–A" },
   { value: "most-tasks", label: "Mais tarefas" },
-  { value: "custom", label: "Ordem personalizada" },
 ];
 
 const actionButtonClass =
@@ -50,21 +47,15 @@ function compareUpdated(first: Project, second: Project) {
   return getProjectLastActivity(second) - getProjectLastActivity(first);
 }
 
-function comparePosition(first: Project, second: Project) {
-  return (
-    first.position - second.position ||
-    compareUpdated(first, second) ||
-    first.name.localeCompare(second.name, "pt-BR", { sensitivity: "base" })
-  );
-}
-
 export function ProjectList({
   projects,
   view = "active",
+  toolbarStart,
   toolbarActions,
 }: {
   projects: Project[];
   view?: ProjectListView;
+  toolbarStart?: ReactNode;
   toolbarActions?: ReactNode;
 }) {
   const router = useRouter();
@@ -75,14 +66,11 @@ export function ProjectList({
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [savingOrder, setSavingOrder] = useState(false);
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null);
   const [bulkPending, setBulkPending] = useState(false);
   const pageSize = 6;
   const archived = view === "archived";
   const allProjects = view === "all";
-  const availableSortOptions = allProjects
-    ? sortOptions.filter((option) => option.value !== "custom")
-    : sortOptions;
 
   useEffect(() => {
     if (!sortMenuOpen) return;
@@ -130,13 +118,11 @@ export function ProjectList({
             compareUpdated(first, second),
         );
         break;
-      case "custom":
-        ordered.sort(comparePosition);
-        break;
       case "updated":
         ordered.sort(compareUpdated);
         break;
     }
+    ordered.sort((first, second) => Number(second.isPinned) - Number(first.isPinned));
     return ordered;
   }, [projects, sortMode]);
 
@@ -189,34 +175,6 @@ export function ProjectList({
     setSelectedIds(new Set());
   }
 
-  async function moveProject(projectId: string, direction: -1 | 1) {
-    const currentIndex = sortedProjects.findIndex((project) => project.id === projectId);
-    const targetIndex = currentIndex + direction;
-    if (currentIndex < 0 || targetIndex < 0 || targetIndex >= sortedProjects.length) return;
-
-    const currentProject = sortedProjects[currentIndex];
-    const targetProject = sortedProjects[targetIndex];
-    if (!currentProject || !targetProject) return;
-
-    const reordered = [...sortedProjects];
-    reordered[currentIndex] = targetProject;
-    reordered[targetIndex] = currentProject;
-
-    setSavingOrder(true);
-    try {
-      await reorderProjects(
-        reordered.map((project) => project.id),
-        archived,
-      );
-      toast.success("Ordem dos projetos atualizada.");
-      router.refresh();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível reordenar os projetos.");
-    } finally {
-      setSavingOrder(false);
-    }
-  }
-
   async function updateSelectedArchiveState(
     ids: string[],
     sourceArchived: boolean,
@@ -225,6 +183,7 @@ export function ProjectList({
     setBulkPending(true);
     try {
       await setProjectsArchived(ids, sourceArchived, archived);
+      window.dispatchEvent(new Event("propeller:projects-changed"));
       setSelectedIds((current) => {
         const next = new Set(current);
         for (const id of ids) next.delete(id);
@@ -239,23 +198,27 @@ export function ProjectList({
     }
   }
 
-  async function deleteSelectedProjects() {
+  function requestDeleteSelectedProjects() {
     const ids = [...selectedIds].filter((id) =>
       projects.some((project) => project.id === id),
     );
-    if (ids.length === 0) return;
-    const itemLabel = ids.length === 1 ? "este projeto" : "estes projetos";
-    const confirmed = window.confirm(
-      `Excluir ${itemLabel}? Será possível restaurar por 10 segundos; depois, a exclusão será permanente.`,
-    );
-    if (!confirmed) return;
+    if (ids.length > 0) setPendingDeleteIds(ids);
+  }
 
+  async function deleteSelectedProjects() {
+    const ids = pendingDeleteIds;
+    if (!ids?.length || bulkPending) return;
     setBulkPending(true);
     try {
       const deleted = await deleteProjects(ids, allProjects ? undefined : archived);
+      setPendingDeleteIds(null);
       cancelSelection();
+      window.dispatchEvent(new Event("propeller:projects-changed"));
       router.refresh();
-      showProjectDeletionToast(deleted, () => router.refresh());
+      showProjectDeletionToast(deleted, () => {
+        window.dispatchEvent(new Event("propeller:projects-changed"));
+        router.refresh();
+      });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível excluir os projetos.");
     } finally {
@@ -302,12 +265,12 @@ export function ProjectList({
               id="project-sort-options"
               role="group"
               aria-label="Organizar projetos"
-              className="absolute right-0 top-12 z-30 w-56 rounded-xl border border-border bg-card p-2 shadow-xl"
+              className="absolute left-0 top-12 z-30 w-56 rounded-xl border border-border bg-card p-2 shadow-xl"
             >
               <p className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">
                 Organizar por
               </p>
-              {availableSortOptions.map((option) => (
+              {sortOptions.map((option) => (
                 <button
                   key={option.value}
                   type="button"
@@ -326,6 +289,8 @@ export function ProjectList({
             </div>
           )}
         </div>
+
+        {toolbarStart}
 
         <button
           type="button"
@@ -374,7 +339,7 @@ export function ProjectList({
                 )}
                 <button
                   type="button"
-                  onClick={() => void deleteSelectedProjects()}
+                  onClick={requestDeleteSelectedProjects}
                   disabled={bulkPending}
                   className={actionButtonClass}
                 >
@@ -389,39 +354,22 @@ export function ProjectList({
         {toolbarActions && <div className="flex shrink-0 flex-wrap items-center gap-2">{toolbarActions}</div>}
       </div>
 
-      {sortMode === "custom" && (
-        <p className="text-xs text-muted-foreground" role="status">
-          Use as setas nos cartões para mudar a ordem. Limpe a busca para reordenar.
-        </p>
-      )}
-
       {filteredProjects.length ? (
         <section aria-label="Projetos filtrados" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {visibleProjects.map((project) => {
-            const index = sortedProjects.findIndex((item) => item.id === project.id);
             return (
               <ProjectCard
                 key={project.id}
                 id={project.id}
                 name={project.name}
                 description={project.description}
+                isPinned={project.isPinned}
                 archived={Boolean(project.archivedAt)}
                 selection={
                   selectionMode
                     ? {
                         selected: selectedIds.has(project.id),
                         onToggle: () => toggleSelection(project.id),
-                      }
-                    : undefined
-                }
-                customOrder={
-                  sortMode === "custom" && !allProjects
-                    ? {
-                        canMoveUp: index > 0,
-                        canMoveDown: index < sortedProjects.length - 1,
-                        disabled: savingOrder || Boolean(normalizedQuery),
-                        onMoveUp: () => void moveProject(project.id, -1),
-                        onMoveDown: () => void moveProject(project.id, 1),
                       }
                     : undefined
                 }
@@ -463,6 +411,42 @@ export function ProjectList({
             <ChevronRight size={17} aria-hidden="true" />
           </button>
         </nav>
+      )}
+      {pendingDeleteIds && (
+        <div className="fixed inset-0 z-[70] grid place-items-center bg-black/65 p-4 backdrop-blur-sm">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-projects-title"
+            aria-describedby="delete-projects-description"
+            className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl"
+          >
+            <h2 id="delete-projects-title" className="text-lg font-semibold">
+              Excluir {pendingDeleteIds.length === 1 ? "projeto selecionado" : `${pendingDeleteIds.length} projetos selecionados`}?
+            </h2>
+            <p id="delete-projects-description" className="mt-2 text-sm leading-6 text-muted-foreground">
+              Será possível restaurar por 10 segundos. Depois desse prazo, a exclusão será permanente.
+            </p>
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingDeleteIds(null)}
+                disabled={bulkPending}
+                className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void deleteSelectedProjects()}
+                disabled={bulkPending}
+                className="rounded-lg bg-danger px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110 disabled:cursor-wait disabled:opacity-50"
+              >
+                {bulkPending ? "Excluindo..." : "Excluir"}
+              </button>
+            </div>
+          </section>
+        </div>
       )}
     </div>
   );

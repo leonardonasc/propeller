@@ -259,6 +259,27 @@ export async function setProjectArchived(id: string, archived: boolean) {
     }
 }
 
+export async function setProjectPinned(id: string, isPinned: boolean) {
+    const response = await fetch(`${API_BASE_PATH}/projects/${id}`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isPinned }),
+    });
+    if (!response.ok) {
+        const result: unknown = await response.json();
+        const message =
+            typeof result === "object" &&
+            result !== null &&
+            "message" in result &&
+            typeof result.message === "string"
+                ? result.message
+                : "Não foi possível fixar o projeto.";
+        throw new Error(message);
+    }
+    return projectSchema.parse(await response.json());
+}
+
 export async function reorderProjects(ids: string[], archived: boolean) {
     const response = await fetch(`${API_BASE_PATH}/projects/order`, {
         method: "PATCH",

@@ -47,6 +47,36 @@ export async function getProjects(archived = false) {
   return projectsSchema.parse(result);
 }
 
+export async function getActiveProjectCount() {
+  const cookieStore = await cookies();
+  const response = await fetch(`${api_url}/projects/count`, {
+    method: "GET",
+    headers: {
+      Cookie: cookieStore.toString(),
+    },
+    cache: "no-store",
+  });
+  const text = await response.text();
+
+  if (!response.ok) {
+    throw new Error(`Erro ${response.status}: ${text}`);
+  }
+
+  const result: unknown = JSON.parse(text);
+  if (
+    typeof result !== "object" ||
+    result === null ||
+    !("activeProjectCount" in result) ||
+    typeof result.activeProjectCount !== "number" ||
+    !Number.isInteger(result.activeProjectCount) ||
+    result.activeProjectCount < 0
+  ) {
+    throw new Error("A resposta da quantidade de projetos é inválida.");
+  }
+
+  return result.activeProjectCount;
+}
+
 export async function getProjectById(id: string) {
   const cookieStore = await cookies();
 

@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, jsonb, integer } from 'drizzle-orm/pg-core';
+import { pgTable, text, timestamp, jsonb, integer, boolean } from 'drizzle-orm/pg-core';
 import { user } from './auth.js';
 import { relations } from 'drizzle-orm';
 import { tasks } from './tasks.js';
@@ -23,6 +23,7 @@ export const projects = pgTable('projects', {
     description: text('description'),
     columns: jsonb('columns').$type<ProjectColumn[]>().notNull().default(DEFAULT_PROJECT_COLUMNS),
     position: integer('position').notNull().default(0),
+    isPinned: boolean('is_pinned').notNull().default(false),
     createdAt: timestamp('created_at')
         .defaultNow()
         .notNull(),
