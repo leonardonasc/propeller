@@ -40,6 +40,12 @@ export class AdminController {
     return this.adminService.updateUser(session.user.id, id, dto);
   }
 
+  @Delete('users/:id/avatar')
+  @ApiOperation({ summary: 'Remover a imagem de perfil de um usuário' })
+  resetUserAvatar(@Param('id') id: string) {
+    return this.adminService.resetUserAvatar(id);
+  }
+
   @Delete('users/:id')
   @ApiOperation({ summary: 'Desativar conta preservando seus dados' })
   softDeleteUser(@Session() session: UserSession, @Param('id') id: string) {

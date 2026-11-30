@@ -8,7 +8,7 @@ export type UserRecord = {
 /** Project summary shown in a user admin details view. */
 export type ProjectRecord = { id: string; name: string; description: string | null; tasks: { id: string }[] };
 /** User details with associated projects. */
-export type UserDetails = UserRecord & { projects: ProjectRecord[] };
+export type UserDetails = UserRecord & { image: string | null; projects: ProjectRecord[] };
 /** Paginated user results returned by the admin API. */
 export type UserPage = { users: UserRecord[]; total: number; page: number; pageSize: number };
 /** Roadmap item shown and edited in the admin area. */
