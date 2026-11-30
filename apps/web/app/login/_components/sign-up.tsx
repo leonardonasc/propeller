@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Eye, EyeOff } from "lucide-react";
@@ -27,6 +28,7 @@ type SignUpSchema = z.infer<typeof signUpSchema>;
 export function RegisterForm({ onVerificationRequired }: RegisterFormProps) {
     const [showPassword, setShowPassword] = useState(false);
     const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+    const router = useRouter();
 
     const { register, handleSubmit, formState } = useForm<SignUpSchema>({
         resolver: zodResolver(signUpSchema),
@@ -34,7 +36,7 @@ export function RegisterForm({ onVerificationRequired }: RegisterFormProps) {
 
     async function handleSignUp({ name, email, password }: SignUpSchema) {
         try {
-            const { error } = await authClient.signUp.email({
+            const { data, error } = await authClient.signUp.email({
                 name,
                 email,
                 password,
@@ -43,6 +45,12 @@ export function RegisterForm({ onVerificationRequired }: RegisterFormProps) {
 
             if (error) {
                 toast.error(error.message || "Não foi possível criar a conta.");
+                return;
+            }
+
+            if (data?.token) {
+                toast.success("Conta criada com sucesso.");
+                router.replace("/dashboard");
                 return;
             }
 

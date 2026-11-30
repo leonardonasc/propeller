@@ -22,6 +22,9 @@ import { NotificationsModule } from './notifications/notifications.module.js';
 import { ChangelogModule } from './changelog/changelog.module.js';
 import { sendAuthOTP } from './auth/send-auth-otp.js';
 
+// Temporary: turn back on when email verification becomes mandatory.
+const REQUIRE_EMAIL_VERIFICATION = false;
+
 @Module({
   imports: [
     ConfigModule.forRoot(),
@@ -93,11 +96,12 @@ import { sendAuthOTP } from './auth/send-auth-otp.js';
 
             emailAndPassword: {
               enabled: true,
-              requireEmailVerification: true,
+              autoSignIn: true,
+              requireEmailVerification: REQUIRE_EMAIL_VERIFICATION,
             },
 
             emailVerification: {
-              sendOnSignUp: true,
+              sendOnSignUp: REQUIRE_EMAIL_VERIFICATION,
               sendOnSignIn: true,
               autoSignInAfterVerification: true,
             },
