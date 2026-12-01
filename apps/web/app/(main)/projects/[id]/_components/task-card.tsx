@@ -1,21 +1,9 @@
 "use client"
 
-import { CalendarDays, CircleCheck, Circle, MoreHorizontal } from "lucide-react"
+import { CalendarDays, CircleCheck, Circle } from "lucide-react"
 import { useSortable } from "@dnd-kit/sortable"
 import type { Task } from "../../../../src/schemas/tasks"
 import ProjectLabelBadge from "./project-label-badge"
-
-const priorityLabels: Record<Task["priority"], string> = {
-    low: "Baixa",
-    medium: "Média",
-    high: "Alta",
-}
-
-const priorityStyles: Record<Task["priority"], string> = {
-    low: "bg-secondary text-muted-foreground",
-    medium: "bg-warning/10 text-warning",
-    high: "bg-danger/10 text-danger",
-}
 
 interface TaskCardProps {
     task: Task
@@ -23,9 +11,10 @@ interface TaskCardProps {
     onComplete?: (task: Task) => void
     onReopen?: (task: Task) => void
     isOverlay?: boolean
+    disableDrag?: boolean
 }
 
-export default function TaskCard({ task, onEdit, onComplete, onReopen, isOverlay = false }: TaskCardProps) {
+export default function TaskCard({ task, onEdit, onComplete, onReopen, isOverlay = false, disableDrag = false }: TaskCardProps) {
     const {
         attributes,
         listeners,
@@ -33,7 +22,7 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, isOverlay
         transform,
         transition,
         isDragging,
-    } = useSortable({ id: task.id, disabled: isOverlay })
+    } = useSortable({ id: task.id, disabled: isOverlay || disableDrag })
 
     return (
         <article
@@ -70,7 +59,7 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, isOverlay
                     {task.labels.length > 0 && (
                         <div className="mb-1 flex flex-wrap items-center gap-1.5">
                             {task.labels.slice(0, 3).map((label) => (
-                                <ProjectLabelBadge key={label.id} label={label} />
+                                <ProjectLabelBadge key={label.id} label={label} colorOnly />
                             ))}
                             {task.labels.length > 3 && (
                                 <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
@@ -82,9 +71,6 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, isOverlay
                     <h3 className="min-w-0 text-sm leading-5 font-medium text-foreground">
                         {task.title}
                     </h3>
-                    <span className={`w-fit rounded-full px-2 py-0.5 text-[10px] font-semibold ${priorityStyles[task.priority]}`}>
-                        {priorityLabels[task.priority]}
-                    </span>
                 </div>
 
 
@@ -119,18 +105,6 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, isOverlay
                             <Circle size={17} />
                         </button>
                     )}
-                    <button
-                        type="button"
-                        onPointerDown={(event) => event.stopPropagation()}
-                        onClick={(event) => {
-                            event.stopPropagation();
-                            onEdit(task);
-                        }}
-                        aria-label={`Opções da tarefa ${task.title}`}
-                        className="rounded p-1 text-muted-foreground opacity-100 transition hover:bg-secondary hover:text-foreground sm:opacity-0 sm:group-hover:opacity-100"
-                    >
-                        <MoreHorizontal size={17} />
-                    </button>
                 </div>
             </div>
 

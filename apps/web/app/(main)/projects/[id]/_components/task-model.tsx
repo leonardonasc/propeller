@@ -521,10 +521,10 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                                 : <p className="text-xs text-muted-foreground">Nenhuma etiqueta associada.</p>}
                             {projectLabels.length === 0
                                 ? <p className="text-xs text-muted-foreground">Este projeto ainda não possui etiquetas. Crie-as no menu Etiquetas do projeto.</p>
-                                : isLabelPickerOpen && <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-border bg-background p-2">
+                                : isLabelPickerOpen && <div role="group" aria-label="Etiquetas disponíveis para a tarefa" className="mt-2 max-h-48 space-y-1 overflow-y-auto rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-md">
                                     {projectLabels.map((label) => {
                                         const isAssigned = assignedLabels.some((item) => item.id === label.id)
-                                        return <button key={label.id} type="button" role="checkbox" aria-checked={isAssigned} onClick={() => void toggleTaskLabel(label)} disabled={updatingLabelId !== null} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition hover:bg-secondary disabled:opacity-60">
+                                        return <button key={label.id} type="button" role="checkbox" aria-checked={isAssigned} onClick={() => void toggleTaskLabel(label)} disabled={updatingLabelId !== null} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition hover:bg-secondary disabled:cursor-wait disabled:opacity-60">
                                             <span aria-hidden="true" className={`grid size-4 place-items-center rounded border ${isAssigned ? "border-primary bg-primary text-primary-foreground" : "border-input"}`}>{isAssigned && <Check size={11}/>}</span>
                                             <ProjectLabelBadge label={label}/>
                                             {updatingLabelId === label.id && <LoaderCircle size={13} className="ml-auto animate-spin"/>}
@@ -577,7 +577,7 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                     </div>
                     <footer className="mt-auto flex flex-col-reverse justify-between gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:mt-7">
                         {isEditing && onDelete ? <button type="button" onClick={handleDelete} disabled={isDeleting} className="inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-danger hover:bg-danger/10 disabled:opacity-50">{isDeleting ? <LoaderCircle size={16} className="animate-spin"/> : <Trash2 size={16}/>}Excluir tarefa</button> : <span/>}
-                        <div className="flex justify-end gap-2"><button type="button" onClick={onClose} className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary">Cancelar</button><button type="submit" disabled={!form.title.trim()} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 disabled:opacity-50">{isEditing ? "Salvar alterações" : "Criar tarefa"}</button></div>
+                        <div className="flex justify-end gap-2"><button type="button" onClick={onClose} className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary">Cancelar</button><button type="submit" disabled={!form.title.trim() || updatingLabelId !== null} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 disabled:opacity-50">{isEditing ? "Salvar alterações" : "Criar tarefa"}</button></div>
                     </footer>
                 </form>
                 <aside className="flex min-h-[260px] min-w-0 flex-col border-t border-border bg-background/40 md:min-h-0 md:border-l md:border-t-0">
