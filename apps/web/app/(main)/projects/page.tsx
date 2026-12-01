@@ -40,6 +40,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       : "Organize seu trabalho e acompanhe o que está sendo construído.";
   const projectTabs = (
     <nav
+      key="project-tabs"
       aria-label="Filtrar projetos"
       className="flex w-fit shrink-0 items-center gap-1 rounded-xl border border-border bg-card p-1"
     >
