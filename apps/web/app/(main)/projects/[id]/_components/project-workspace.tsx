@@ -26,7 +26,6 @@ import {
     CircleCheck,
     Clock3,
     Filter,
-    GripVertical,
     LoaderCircle,
     MoreHorizontal,
     Plus,
@@ -128,7 +127,7 @@ const columnStyles: Record<string, Pick<ColumnView, "icon" | "color">> = {
 
 interface TaskColumnProps {
     column: ColumnView;
-    children: (reorderControls: ReactNode) => ReactNode;
+    children: (dragHandle: (content: ReactNode) => ReactNode) => ReactNode;
     isSortable: boolean;
 }
 
@@ -909,6 +908,7 @@ function TaskColumn({
         listeners,
         isDragging,
         isOver,
+        setActivatorNodeRef,
         setNodeRef,
         transform,
         transition,
@@ -917,18 +917,26 @@ function TaskColumn({
         disabled: !isSortable,
     });
 
-    const reorderControls = isSortable && (
-            <button
-                type="button"
+    function dragHandle(content: ReactNode) {
+        const className = "flex min-w-0 flex-1 items-center gap-2 rounded-md";
+
+        if (!isSortable) {
+            return <div className={className}>{content}</div>;
+        }
+
+        return (
+            <div
+                ref={setActivatorNodeRef}
                 {...attributes}
                 {...listeners}
-                aria-label={`Mover a coluna ${column.name}`}
+                aria-label={`Arraste para reordenar a coluna ${column.name}`}
                 title="Arraste para reordenar a coluna"
-                className="rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
+                className={`${className} cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary`}
             >
-                <GripVertical size={16} aria-hidden="true" />
-            </button>
-    );
+                {content}
+            </div>
+        );
+    }
 
     return (
         <section
@@ -942,12 +950,12 @@ function TaskColumn({
             id={`column-panel-${column.id}`}
             role="region"
             aria-label={`Coluna ${column.name}`}
-            className={`flex h-full w-[min(88vw,22rem)] max-w-full shrink-0 min-h-0 min-w-0 flex-col rounded-xl border p-3 transition-colors md:w-[22rem] ${isOver
+            className={`flex h-fit max-h-full w-[min(88vw,22rem)] max-w-full shrink-0 min-h-0 min-w-0 flex-col rounded-xl border p-3 transition-colors md:w-[22rem] ${isOver
                 ? "border-primary/70 bg-primary/10"
                 : "border-border bg-card"
                 } ${isDragging ? "relative z-10 opacity-60" : ""} md:flex`}
         >
-            {children(reorderControls)}
+            {children(dragHandle)}
         </section>
     );
 }
@@ -2110,7 +2118,7 @@ export default function ProjectWorkspace({
                             )}
                             strategy={horizontalListSortingStrategy}
                         >
-                        <div className="flex h-[min(68dvh,42rem)] min-h-[22rem] min-w-0 flex-1 items-stretch gap-4 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-3 md:min-h-0 md:gap-5">
+                        <div className="flex h-[min(68dvh,42rem)] min-h-[22rem] min-w-0 flex-1 items-start gap-4 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-3 md:min-h-0 md:gap-5">
                             {visibleColumns.map((column) => {
                                 const Icon = column.icon;
                                 const columnTasks = filteredTasksByStatus[column.id] ?? [];
@@ -2127,12 +2135,12 @@ export default function ProjectWorkspace({
                                     column={column}
                                     isSortable={isOwner && taskView === "board" && visibleColumns.length > 1 && !isReorderingColumns}
                                 >
-                            {(reorderControls) => (
+                            {(dragHandle) => (
                                 <>
                             {/* Column header */}
                             <div className="relative z-30 mb-4 flex items-center justify-between gap-2 px-1 py-1">
-                                <div className="flex min-w-0 items-center gap-2">
-                                    {reorderControls}
+                                {dragHandle(
+                                    <>
                                     <Icon size={17} style={{ color: column.color }} />
 
                                     <h2 className="min-w-0 truncate text-sm font-semibold text-card-foreground">
@@ -2142,7 +2150,8 @@ export default function ProjectWorkspace({
                                     <span className="rounded-md bg-secondary px-2 py-0.5 text-xs text-muted-foreground">
                                         {columnTasks.length}
                                     </span>
-                                </div>
+                                    </>,
+                                )}
                                 <div className="flex shrink-0 items-center gap-1">
                                     <ColumnActionsMenu
                                         columnId={column.id}
@@ -2226,7 +2235,7 @@ export default function ProjectWorkspace({
                             {taskView === "completed" && (
                                 <section
                                     aria-label="Tarefas e colunas arquivadas"
-                                    className="flex h-full w-[min(88vw,22rem)] max-w-full shrink-0 min-h-0 min-w-0 flex-col rounded-xl border border-border bg-card p-3"
+                                    className="flex h-fit max-h-full w-[min(88vw,22rem)] max-w-full shrink-0 min-h-0 min-w-0 flex-col rounded-xl border border-border bg-card p-3"
                                 >
                                     <div className="mb-3 flex items-center justify-between gap-2 px-1 py-1">
                                         <h2 className="flex items-center gap-2 text-sm font-semibold">
