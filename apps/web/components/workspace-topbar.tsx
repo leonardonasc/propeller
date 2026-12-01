@@ -27,6 +27,8 @@ export function WorkspaceTopbar() {
     setToday(new Intl.DateTimeFormat("pt-BR", { dateStyle: "full" }).format(new Date()));
   }, []);
 
+  if (pathname.startsWith("/projects/")) return null;
+
   return <div className="mb-6 flex items-center justify-between border-b border-border/80 pb-3 pt-1 md:mb-7 md:pb-4">
     <div className="flex min-w-0 items-center gap-3">
       {showBack && <Link href={backHref} aria-label="Voltar" title="Voltar" className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground"><ArrowLeft size={15}/><span>Voltar</span></Link>}

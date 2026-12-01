@@ -9,6 +9,8 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Settings,
   ShieldCheck,
@@ -63,11 +65,14 @@ const otherMenuItems = [
   }
 ]
 
+const SIDEBAR_COLLAPSED_STORAGE_KEY = "propeller.sidebar.collapsed";
+
 export function DashboardSidebar() {
   const pathname = usePathname();
   const router = useRouter();
 
   const [isOpen, setIsOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [activeProjectCount, setActiveProjectCount] = useState<number | null>(null);
@@ -76,6 +81,12 @@ export function DashboardSidebar() {
   const userName = session?.user.name ?? "Meu perfil";
   const userPlan = session?.user.plan ?? "free";
   const isAdmin = session?.user.role === "admin";
+
+  useEffect(() => {
+    setIsSidebarCollapsed(
+      window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === "true",
+    );
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -137,6 +148,12 @@ export function DashboardSidebar() {
     router.push(href);
   };
 
+  const toggleSidebar = () => {
+    const next = !isSidebarCollapsed;
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(next));
+    setIsSidebarCollapsed(next);
+  };
+
   return (
     <>
       {/* Mobile menu */}
@@ -163,24 +180,36 @@ export function DashboardSidebar() {
       <aside
         className={[
           "fixed inset-y-0 left-0 z-50 flex w-66 shrink-0 flex-col overflow-y-auto",
-          "border-r border-border bg-card px-4 py-7 text-card-foreground",
-          "transition-transform duration-300 ease-out",
+          "border-r border-border bg-card px-4 py-7 text-card-foreground md:overflow-x-hidden",
+          "transition-transform duration-300 ease-out md:transition-[width] md:duration-300 md:ease-in-out",
           "md:static md:translate-x-0",
+          isSidebarCollapsed ? "md:w-16 md:px-0" : "md:w-66",
           isOpen ? "translate-x-0" : "-translate-x-full",
         ].join(" ")}
       >
         {/* Top */}
-        <div className="px-2">
+        <div className="flex items-center justify-between px-2 md:px-0">
           {/* Brand */}
-          <div className="flex items-center gap-2.5">
+          <div className={`flex items-center gap-2.5 ${isSidebarCollapsed ? "md:justify-center" : ""}`}>
             <span className="grid size-7 place-items-center rounded-lg bg-primary text-[11px] font-extrabold tracking-tight text-primary-foreground shadow-lg shadow-primary/20">
               P
             </span>
 
-            <span className="text-[17px] font-bold tracking-tight text-card-foreground">
+            <span className={`text-[17px] font-bold tracking-tight text-card-foreground ${isSidebarCollapsed ? "md:hidden" : ""}`}>
               Propeller
             </span>
           </div>
+
+          <button
+            type="button"
+            aria-label={isSidebarCollapsed ? "Expandir menu lateral" : "Recolher menu lateral"}
+            aria-expanded={!isSidebarCollapsed}
+            title={isSidebarCollapsed ? "Expandir menu lateral" : "Recolher menu lateral"}
+            onClick={toggleSidebar}
+            className="hidden size-8 shrink-0 place-items-center rounded-md text-muted-foreground transition hover:bg-secondary hover:text-foreground md:grid"
+          >
+            {isSidebarCollapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+          </button>
 
           {/* Close */}
           <button
@@ -196,8 +225,8 @@ export function DashboardSidebar() {
         </div>
 
         {/* Navigation */}
-        <nav className="mt-9" aria-label="Navegação principal">
-          <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+        <nav className="mt-9 md:mt-7" aria-label="Navegação principal">
+          <p className={`mb-2 px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground ${isSidebarCollapsed ? "md:hidden" : ""}`}>
             Workspace
           </p>
 
@@ -211,8 +240,11 @@ export function DashboardSidebar() {
                   key={href}
                   onClick={() => handleNavigation(href)}
                   disabled={disabled}
+                  aria-label={label}
+                  title={isSidebarCollapsed ? label : undefined}
                   className={[
                     "group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition",
+                    isSidebarCollapsed ? "md:justify-center md:px-2" : "",
                     isActive
                       ? "bg-primary/10 font-semibold text-primary"
                       : "text-muted-foreground hover:bg-secondary hover:text-foreground",
@@ -230,9 +262,9 @@ export function DashboardSidebar() {
                     }
                   />
 
-                  <span>{label}</span>
+                  <span className={isSidebarCollapsed ? "md:hidden" : ""}>{label}</span>
 
-                  {isActive && (
+                  {isActive && !isSidebarCollapsed && (
                     <ChevronRight
                       size={14}
                       className="ml-auto text-primary"
@@ -245,7 +277,7 @@ export function DashboardSidebar() {
         </nav>
 
         <nav>
-          <p className="mb-2 mt-6 px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+          <p className={`mb-2 mt-6 px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground ${isSidebarCollapsed ? "md:hidden" : ""}`}>
             Outros
           </p>
           <div className="space-y-1">
@@ -254,21 +286,25 @@ export function DashboardSidebar() {
                 type="button"
                 key={href}
                 onClick={() => handleNavigation(href)}
-                className="group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] text-muted-foreground transition hover:bg-secondary hover:text-foreground"
+                aria-label={label}
+                title={isSidebarCollapsed ? label : undefined}
+                className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] text-muted-foreground transition hover:bg-secondary hover:text-foreground ${isSidebarCollapsed ? "md:justify-center md:px-2" : ""}`}
               >
                 <Icon size={16} className="text-muted-foreground transition group-hover:text-foreground" />
-                <span>{label}</span>
+                <span className={isSidebarCollapsed ? "md:hidden" : ""}>{label}</span>
               </button>
             ))}
             {isAdmin && (
               <button
                 type="button"
                 onClick={() => handleNavigation("/admin")}
-                className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition ${pathname.startsWith("/admin") ? "bg-primary/10 font-semibold text-primary" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
+                aria-label="Administração"
+                title={isSidebarCollapsed ? "Administração" : undefined}
+                className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition ${isSidebarCollapsed ? "md:justify-center md:px-2" : ""} ${pathname.startsWith("/admin") ? "bg-primary/10 font-semibold text-primary" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
               >
                 <ShieldCheck size={16} />
-                <span>Administração</span>
-                {pathname.startsWith("/admin") && <ChevronRight size={14} className="ml-auto text-primary" />}
+                <span className={isSidebarCollapsed ? "md:hidden" : ""}>Administração</span>
+                {pathname.startsWith("/admin") && !isSidebarCollapsed && <ChevronRight size={14} className="ml-auto text-primary" />}
               </button>
             )}
           </div>
@@ -277,7 +313,7 @@ export function DashboardSidebar() {
         {/* Bottom */}
         <div className="mt-auto">
           {/* Plan */}
-          <div className="mb-4 flex items-center gap-2.5 rounded-lg border border-border bg-secondary/50 px-2.5 py-3">
+          <div className={`mb-4 flex items-center gap-2.5 rounded-lg border border-border bg-secondary/50 px-2.5 py-3 ${isSidebarCollapsed ? "md:hidden" : ""}`}>
             <div className="grid size-7 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
               ✦
             </div>
@@ -299,7 +335,9 @@ export function DashboardSidebar() {
               type="button"
               onClick={() => setIsUserMenuOpen((open) => !open)}
               aria-expanded={isUserMenuOpen}
-              className="group flex w-full items-center gap-2.5 rounded-lg px-1.5 py-2 text-left transition hover:bg-secondary"
+              aria-label={userName}
+              title={isSidebarCollapsed ? userName : undefined}
+              className={`group flex w-full items-center gap-2.5 rounded-lg px-1.5 py-2 text-left transition hover:bg-secondary ${isSidebarCollapsed ? "md:justify-center md:px-0" : ""}`}
             >
               <UserAvatar
                 name={userName}
@@ -307,7 +345,7 @@ export function DashboardSidebar() {
                 className="size-8 rounded-full text-[10px]"
               />
 
-              <span className="min-w-0 flex-1">
+              <span className={`min-w-0 flex-1 ${isSidebarCollapsed ? "md:hidden" : ""}`}>
                 <strong className="block truncate text-xs font-semibold text-card-foreground">
                   {userName}
                 </strong>
@@ -319,10 +357,9 @@ export function DashboardSidebar() {
 
               <ChevronDown
                 size={15}
-                className={[
-                  "shrink-0 text-muted-foreground transition-transform",
-                  isUserMenuOpen ? "rotate-180 text-primary" : "",
-                ].join(" ")}
+                className={`shrink-0 text-muted-foreground transition-transform ${isSidebarCollapsed ? "md:hidden" : ""} ${
+                  isUserMenuOpen ? "rotate-180 text-primary" : ""
+                }`}
               />
             </button>
 

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Project } from "../../../../src/schemas/project";
 import type { Task } from "../../../../src/schemas/tasks";
@@ -22,7 +23,6 @@ import {
     Circle,
     CircleCheck,
     Clock3,
-    FolderKanban,
     Filter,
     GripVertical,
     LoaderCircle,
@@ -67,7 +67,6 @@ import {
     updateProject,
 } from "../../../../src/services/projects-client";
 import { showProjectDeletionToast } from "../../_components/project-deletion-toast";
-import { PageHeader } from "../../../_components/page-header";
 import ProjectLabelsModal from "./project-labels-modal";
 import ProjectMembersModal from "./project-members-modal";
 import ProjectLabelBadge from "./project-label-badge";
@@ -77,6 +76,7 @@ import {
     projectLabelsQueryKey,
 } from "../../../../src/services/project-labels";
 import { getProjectColumnIcon } from "../../../../src/utils/project-column-options";
+import { NotificationCenter } from "../../../../../components/notification-center";
 import {
     DEFAULT_COLUMN_TASK_FILTERS,
     filterAndSortColumnTasks,
@@ -899,7 +899,7 @@ function TaskColumn({
             role="tabpanel"
             aria-labelledby={`column-tab-${column.id}`}
             tabIndex={0}
-            className={`${isActiveOnMobile ? "flex" : "hidden"} max-h-[420px] w-full shrink-0 min-h-0 min-w-0 flex-col rounded-xl border p-3 transition-colors md:max-h-[calc(100dvh-310px)] md:w-auto md:flex-1 ${isOver
+            className={`${isActiveOnMobile ? "flex" : "hidden"} max-h-[420px] w-full shrink-0 min-h-0 min-w-0 flex-col rounded-xl border p-3 transition-colors md:h-full md:max-h-full md:w-auto md:flex-1 ${isOver
                 ? "border-primary/70 bg-primary/10"
                 : "border-border bg-card"
                 } ${isDragging ? "relative z-10 opacity-60" : ""} md:flex`}
@@ -1118,20 +1118,6 @@ export default function ProjectWorkspace({
         }
         return filtered;
     }, [columnTaskFilters, columns, selectedLabelIds, tasksByStatus]);
-    const visibleTaskCount = useMemo(
-        () =>
-            Object.values(filteredTasksByStatus).reduce(
-                (total, columnTasks) => total + columnTasks.length,
-                0,
-            ),
-        [filteredTasksByStatus],
-    );
-    const hasAnyTaskFilters = selectedLabelIds.length > 0
-        || columns.some((column) =>
-            getColumnTaskFilterCount(
-                columnTaskFilters[column.id] ?? DEFAULT_COLUMN_TASK_FILTERS,
-            ) > 0,
-        );
     const completedTaskCount = filteredTasksByStatus.completed?.length ?? 0;
     const completingColumn = columns.find((column) => column.id === columnToCompleteAll);
     const completingTaskCount = columnToCompleteAll
@@ -1738,72 +1724,82 @@ export default function ProjectWorkspace({
     }
 
     return (
-        <div className="min-h-0 space-y-6 text-foreground">
-            <PageHeader
-                eyebrow={isOwner ? "Projeto" : "Projeto compartilhado"}
-                icon={FolderKanban}
-                title={currentProject.name}
-                description={currentProject.description || "Organize as tarefas deste projeto."}
-                className="shrink-0"
-                actions={(
-                    <>
-                        {isOwner && <button
+        <div className="flex min-h-0 flex-col gap-3 text-foreground md:h-[calc(100dvh-3.25rem)]">
+            <header className="flex min-h-10 shrink-0 items-center justify-between gap-2 border-b border-border/80 pb-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                    <Link
+                        href="/projects"
+                        aria-label="Voltar para projetos"
+                        title="Voltar para projetos"
+                        className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground"
+                    >
+                        <ChevronLeft size={18} aria-hidden="true" />
+                    </Link>
+                    <h1
+                        title={currentProject.name}
+                        className="min-w-0 truncate text-lg font-semibold tracking-tight sm:text-xl"
+                    >
+                        {currentProject.name}
+                    </h1>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                    {taskQuery.isFetching && !taskQuery.isPending && (
+                        <span
+                            role="status"
+                            aria-label="Atualizando tarefas"
+                            title="Atualizando tarefas"
+                            className="grid size-9 place-items-center text-muted-foreground"
+                        >
+                            <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
+                        </span>
+                    )}
+                    <NotificationCenter />
+                    {isOwner && (
+                        <button
                             type="button"
                             onClick={() => setIsLabelsModalOpen(true)}
                             aria-label="Gerenciar etiquetas do projeto"
                             title="Etiquetas do projeto"
-                            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium text-foreground shadow-sm transition hover:border-primary/50 hover:bg-secondary"
+                            className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground md:size-10"
                         >
-                            <Tag size={16} />
-                            <span className="hidden sm:inline">Etiquetas</span>
-                        </button>}
-                        {isOwner && <button
+                            <Tag size={16} aria-hidden="true" />
+                        </button>
+                    )}
+                    {isOwner && (
+                        <button
                             type="button"
                             onClick={() => setIsMembersModalOpen(true)}
                             aria-label="Gerenciar membros do projeto"
                             title="Membros do projeto"
-                            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium text-foreground shadow-sm transition hover:border-primary/50 hover:bg-secondary"
+                            className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground md:size-10"
                         >
-                            <Users size={16} />
-                            <span className="hidden sm:inline">Membros</span>
-                        </button>}
-                        {isOwner && <button
+                            <Users size={16} aria-hidden="true" />
+                        </button>
+                    )}
+                    {isOwner && (
+                        <button
                             type="button"
                             onClick={() => openEditProjectModal(currentProject)}
                             aria-label="Editar projeto"
-                            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium text-foreground shadow-sm transition hover:border-primary/50 hover:bg-secondary"
+                            title="Editar projeto"
+                            className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground md:size-10"
                         >
-                            <Settings size={16} />
-                        </button>}
-                        <button
-                            type="button"
-                            onClick={openCreateModal}
-                            disabled={taskQuery.isPending}
-                            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-md shadow-primary/20 transition hover:-translate-y-0.5 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                            <Plus size={16} />
-                            Nova tarefa
+                            <Settings size={16} aria-hidden="true" />
                         </button>
-                    </>
-                )}
-            />
-
-            {/* Summary */}
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-border pb-5 text-sm">
-                <span className="font-medium text-foreground">Quadro</span>
-                <span className="text-muted-foreground">
-                    {hasAnyTaskFilters
-                        ? `${visibleTaskCount} de ${tasks.length} tarefas visíveis`
-                        : `${tasks.length} ${tasks.length === 1 ? "tarefa" : "tarefas"}`}
-                </span>
-                {taskQuery.isFetching && !taskQuery.isPending && (
-                    <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                        <LoaderCircle size={13} className="animate-spin" />
-                        Atualizando tarefas...
-                    </span>
-                )}
-            </div>
-            <div className="flex items-center justify-end gap-3">
+                    )}
+                    <button
+                        type="button"
+                        onClick={openCreateModal}
+                        disabled={taskQuery.isPending}
+                        aria-label="Nova tarefa"
+                        title="Nova tarefa"
+                        className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground shadow-md shadow-primary/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60 md:size-10"
+                    >
+                        <Plus size={17} aria-hidden="true" />
+                    </button>
+                </div>
+            </header>
+            <div className="flex shrink-0 items-center justify-end gap-3">
                 <div ref={mobileControlsRef} className="relative ml-auto md:ml-0">
                     <button
                         ref={mobileControlsTriggerRef}
@@ -1875,14 +1871,14 @@ export default function ProjectWorkspace({
 
             {/* Kanban */}
             {taskQuery.isPending ? (
-                <div role="status" aria-label="Carregando tarefas" className="grid min-h-64 place-items-center rounded-xl border border-border bg-card">
+                <div role="status" aria-label="Carregando tarefas" className="grid min-h-64 place-items-center rounded-xl border border-border bg-card md:min-h-0 md:flex-1">
                     <span className="flex items-center gap-2 text-sm text-muted-foreground">
                         <LoaderCircle size={18} className="animate-spin" />
                         Carregando tarefas...
                     </span>
                 </div>
             ) : taskQuery.isError && !taskQuery.data ? (
-                <div role="alert" className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-xl border border-danger/20 bg-danger/5 px-5 text-center">
+                <div role="alert" className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-xl border border-danger/20 bg-danger/5 px-5 text-center md:min-h-0 md:flex-1">
                     <p className="text-sm text-danger">Não foi possível carregar as tarefas.</p>
                     <button
                         type="button"
@@ -1950,7 +1946,7 @@ export default function ProjectWorkspace({
                             )}
                             strategy={rectSortingStrategy}
                         >
-                        <div className="grid min-w-0 grid-cols-1 items-start gap-5 pb-2 md:flex md:gap-5">
+                        <div className="grid min-w-0 grid-cols-1 items-start gap-5 pb-2 md:flex md:min-h-0 md:flex-1 md:items-stretch md:gap-5">
                             {visibleColumns.map((column) => {
                                 const Icon = column.icon;
                                 const columnTasks = filteredTasksByStatus[column.id] ?? [];
@@ -2095,7 +2091,7 @@ export default function ProjectWorkspace({
                             })}
                             disabled={freeColumnLimitReached}
                             title={freeColumnLimitReached ? "O plano Free permite uma coluna personalizada por projeto" : undefined}
-                            className="flex min-h-40 w-full shrink-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-card/40 px-5 text-center text-sm text-muted-foreground transition hover:border-primary/60 hover:bg-primary/5 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 md:max-h-[calc(100dvh-310px)] md:min-h-56 md:w-auto md:flex-1 md:min-w-0"
+                            className="flex min-h-40 w-full shrink-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-card/40 px-5 text-center text-sm text-muted-foreground transition hover:border-primary/60 hover:bg-primary/5 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 md:h-full md:min-h-0 md:max-h-full md:w-auto md:flex-1 md:min-w-0"
                         >
                             <span className="grid size-10 place-items-center rounded-full border border-current/20">
                                 <Plus size={18} />
