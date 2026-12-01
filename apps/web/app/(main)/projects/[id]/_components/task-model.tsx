@@ -1,14 +1,18 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import DatePicker from "react-datepicker";
 import "../../../../datepicker.css";
-import { Activity, LoaderCircle, MessageSquare, Pencil, Send, Trash2, X, Check } from "lucide-react"
-import { createTaskComment, deleteTaskComment, getTaskComments, updateTaskComment } from "../../../../src/services/tasks";
-import type { TaskComment } from "../../../../src/schemas/tasks";
+import { Activity, ChevronDown, LoaderCircle, MessageSquare, Paperclip, Pencil, Send, Tag, Trash2, X, Check } from "lucide-react"
+import { addTaskLabel, createTaskComment, deleteTaskComment, getTask, getTaskActivities, getTaskComments, removeTaskLabel, TaskConflictError, updateTask, updateTaskComment } from "../../../../src/services/tasks";
+import type { Task, TaskActivity, TaskComment } from "../../../../src/schemas/tasks";
+import type { ProjectLabel } from "../../../../src/schemas/project-labels";
+import { createTaskSchemaForPlan, getTaskDescriptionLimit, updateTaskSchemaForPlan, type TaskPlan } from "../../../../src/schemas/tasks";
 import { toast } from "sonner";
 import { authClient } from "../../../../../lib/auth-client";
+import { UserAvatar } from "../../../../../components/user-avatar";
 import type { ProjectColumn } from "../../../../src/schemas/project";
+import ProjectLabelBadge from "./project-label-badge";
 
 export type TaskStatus = string
 export interface TaskFormData {
@@ -18,48 +22,432 @@ export interface TaskFormData {
     priority: "low" | "medium" | "high"
     dueDate: Date | null
 }
+interface StoredDescriptionDraft {
+    value: string
+    baseDescription: string
+    savedAt: number
+}
+
+interface StoredCommentDraft {
+    value: string
+    savedAt: number
+}
+
+const localDraftMaxAge = 30 * 24 * 60 * 60 * 1000
+
+function getDescriptionDraftKey(userId: string, projectId: string, taskId: string) {
+    return `propeller:task-description-draft:${encodeURIComponent(userId)}:${encodeURIComponent(projectId)}:${encodeURIComponent(taskId)}`
+}
+
+function isStoredDescriptionDraft(value: unknown): value is StoredDescriptionDraft {
+    return typeof value === "object" &&
+        value !== null &&
+        "value" in value &&
+        typeof value.value === "string" &&
+        "baseDescription" in value &&
+        typeof value.baseDescription === "string" &&
+        "savedAt" in value &&
+        typeof value.savedAt === "number" &&
+        Number.isFinite(value.savedAt)
+}
+
+function getCommentDraftKey(userId: string, projectId: string, taskId: string) {
+    return `propeller:task-comment-draft:${encodeURIComponent(userId)}:${encodeURIComponent(projectId)}:${encodeURIComponent(taskId)}`
+}
+
+function isStoredCommentDraft(value: unknown): value is StoredCommentDraft {
+    return typeof value === "object" &&
+        value !== null &&
+        "value" in value &&
+        typeof value.value === "string" &&
+        "savedAt" in value &&
+        typeof value.savedAt === "number" &&
+        Number.isFinite(value.savedAt)
+}
+
+function formatTimelineDate(date: Date) {
+    return new Intl.DateTimeFormat("pt-BR", {
+        dateStyle: "medium",
+        timeStyle: "short",
+    }).format(date)
+}
+
+function formatActivityDate(value: string | null) {
+    if (!value) return "sem data"
+    const date = new Date(value)
+    if (Number.isNaN(date.getTime())) return value
+    return new Intl.DateTimeFormat("pt-BR", {
+        day: "2-digit",
+        month: "2-digit",
+        timeZone: "UTC",
+    }).format(date)
+}
+
+function getActivitySummary(activity: TaskActivity) {
+    if (activity.action === "created") {
+        const title = activity.changes.find((change) => change.field === "title")?.newValue
+        return title ? `criou a tarefa "${title}"` : "criou a tarefa"
+    }
+
+    return activity.changes.map((change) => {
+        const oldValue = change.oldValue ?? "vazio"
+        const newValue = change.newValue ?? "vazio"
+        switch (change.field) {
+            case "title":
+                return `alterou o título de "${oldValue}" para "${newValue}"`
+            case "description":
+                return "alterou a descrição"
+            case "priority":
+                return `alterou a prioridade de ${oldValue} para ${newValue}`
+            case "dueDate":
+                return `mudou a data de entrega de ${formatActivityDate(change.oldValue)} para ${formatActivityDate(change.newValue)}`
+            case "status":
+                return `moveu a tarefa de ${oldValue} para ${newValue}`
+        }
+    }).join("; ") || "atualizou a tarefa"
+}
+
+type TimelineEntry =
+    | { kind: "comment"; item: TaskComment }
+    | { kind: "activity"; item: TaskActivity }
+
 interface TaskModalProps {
-    open: boolean; projectId: string; onClose: () => void; onSubmit: (data: TaskFormData) => void; onDelete?: () => void;
+    open: boolean; projectId: string; onClose: () => void; onSubmit: (data: TaskFormData) => Promise<boolean> | boolean; onDelete?: () => void;
+    plan: TaskPlan;
+    onTaskUpdated: (task: Task) => void;
     columns: ProjectColumn[];
-    task?: { id: string; title: string; description?: string | null; priority: "low" | "medium" | "high"; status: TaskStatus; dueDate: Date | null } | null
+    projectLabels: ProjectLabel[];
+    task?: Task | null
 }
 const initialForm: TaskFormData = { title: "", description: "", priority: "low", status: "todo", dueDate: null }
 
-export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete, columns, task }: TaskModalProps) {
+export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete, plan, onTaskUpdated, columns, projectLabels, task }: TaskModalProps) {
     const [form, setForm] = useState<TaskFormData>(initialForm)
+    const [savedDescription, setSavedDescription] = useState("")
+    const [descriptionBaseUpdatedAt, setDescriptionBaseUpdatedAt] = useState<string | null>(null)
+    const [descriptionDraft, setDescriptionDraft] = useState("")
+    const [isEditingDescription, setIsEditingDescription] = useState(false)
+    const [hasDescriptionDraft, setHasDescriptionDraft] = useState(false)
+    const [isStaleDescriptionDraft, setIsStaleDescriptionDraft] = useState(false)
+    const [savingDescription, setSavingDescription] = useState(false)
     const [comments, setComments] = useState<TaskComment[]>([])
+    const [activities, setActivities] = useState<TaskActivity[]>([])
     const [comment, setComment] = useState("")
+    const [hasCommentDraft, setHasCommentDraft] = useState(false)
     const [loadingComments, setLoadingComments] = useState(false)
+    const [loadingActivities, setLoadingActivities] = useState(false)
     const [sending, setSending] = useState(false)
     const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
     const [editingText, setEditingText] = useState("")
     const [isDeleting, setIsDeleting] = useState(false)
     const [commentToDelete, setCommentToDelete] = useState<TaskComment | null>(null)
     const [isDeletingComment, setIsDeletingComment] = useState(false)
+    const [isLabelPickerOpen, setIsLabelPickerOpen] = useState(false)
+    const [updatingLabelId, setUpdatingLabelId] = useState<string | null>(null)
     const isEditing = Boolean(task)
+    const descriptionLimit = getTaskDescriptionLimit(plan)
     const { data: session } = authClient.useSession()
+    const userId = session?.user.id
+    const descriptionDraftKey = userId
+        ? getDescriptionDraftKey(userId, projectId, task?.id ?? "new")
+        : null
+    const commentDraftKey = userId && task
+        ? getCommentDraftKey(userId, projectId, task.id)
+        : null
+    const storageErrorNotified = useRef(false)
+    const initializedTaskKey = useRef<string | null>(null)
 
     useEffect(() => {
-        if (!open) return;
-        setForm(task ? { title: task.title, description: task.description ?? "", status: task.status, priority: task.priority, dueDate: task.dueDate } : { ...initialForm, status: columns[0]?.id ?? "todo" })
-        setComments([]); setComment("");
+        if (!open) {
+            initializedTaskKey.current = null
+            return
+        }
+        const currentTaskKey = `${descriptionDraftKey ?? "no-user"}:${commentDraftKey ?? "no-comment"}:${projectId}:${task?.id ?? "new"}`
+        if (initializedTaskKey.current === currentTaskKey) return
+        initializedTaskKey.current = currentTaskKey
+        const currentDescription = task?.description ?? ""
+        setForm(task ? { title: task.title, description: currentDescription, status: task.status, priority: task.priority, dueDate: task.dueDate } : { ...initialForm, status: columns[0]?.id ?? "todo" })
+        setSavedDescription(currentDescription)
+        setDescriptionBaseUpdatedAt(task?.updatedAt.toISOString() ?? null)
+        setDescriptionDraft(currentDescription)
+        setIsEditingDescription(false)
+        setHasDescriptionDraft(false)
+        setIsStaleDescriptionDraft(false)
+        setComments([])
+        setActivities([])
+        setComment("")
+        setHasCommentDraft(false)
         setEditingCommentId(null); setEditingText("");
+        setIsLabelPickerOpen(false)
+        setUpdatingLabelId(null)
+        if (commentDraftKey) {
+            try {
+                const storedDraft = window.localStorage.getItem(commentDraftKey)
+                if (storedDraft) {
+                    const parsedDraft: unknown = JSON.parse(storedDraft)
+                    if (!isStoredCommentDraft(parsedDraft)) {
+                        window.localStorage.removeItem(commentDraftKey)
+                        toast.error("O rascunho local do comentário estava inválido e foi removido.")
+                    } else if (
+                        Date.now() - parsedDraft.savedAt > localDraftMaxAge ||
+                        parsedDraft.savedAt > Date.now() + 60_000
+                    ) {
+                        window.localStorage.removeItem(commentDraftKey)
+                        toast.info("Um rascunho antigo do comentário expirou.")
+                    } else {
+                        setComment(parsedDraft.value)
+                        setHasCommentDraft(true)
+                    }
+                }
+            } catch {
+                toast.error("Não foi possível recuperar o rascunho local do comentário.")
+            }
+        }
+        if (descriptionDraftKey) {
+            try {
+                const storedDraft = window.localStorage.getItem(descriptionDraftKey)
+                if (storedDraft) {
+                    const parsedDraft: unknown = JSON.parse(storedDraft)
+                    if (!isStoredDescriptionDraft(parsedDraft)) {
+                        window.localStorage.removeItem(descriptionDraftKey)
+                        toast.error("O rascunho local da descrição estava inválido e foi removido.")
+                    } else if (
+                        Date.now() - parsedDraft.savedAt > localDraftMaxAge ||
+                        parsedDraft.savedAt > Date.now() + 60_000
+                    ) {
+                        window.localStorage.removeItem(descriptionDraftKey)
+                        toast.info("Um rascunho antigo da descrição expirou.")
+                    } else if (parsedDraft.value !== currentDescription) {
+                        setDescriptionDraft(parsedDraft.value)
+                        setHasDescriptionDraft(true)
+                        setIsStaleDescriptionDraft(
+                            parsedDraft.baseDescription !== currentDescription,
+                        )
+                    } else {
+                        window.localStorage.removeItem(descriptionDraftKey)
+                    }
+                }
+            } catch {
+                toast.error("Não foi possível recuperar o rascunho local da descrição.")
+            }
+        }
         if (task) {
             setLoadingComments(true);
             getTaskComments(projectId, task.id).then(setComments).catch(() => toast.error("Não foi possível carregar os comentários.")).finally(() => setLoadingComments(false));
+            setLoadingActivities(true)
+            getTaskActivities(projectId, task.id).then(setActivities).catch(() => toast.error("Não foi possível carregar o histórico de atividades.")).finally(() => setLoadingActivities(false))
         }
-    }, [open, task, projectId, columns])
+    }, [open, task, projectId, columns, descriptionDraftKey, commentDraftKey])
 
     if (!open) return null
-    function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    const timelineEntries: TimelineEntry[] = [
+        ...comments.map((item) => ({ kind: "comment" as const, item })),
+        ...activities.map((item) => ({ kind: "activity" as const, item })),
+    ].sort((first, second) =>
+        first.item.createdAt.getTime() - second.item.createdAt.getTime(),
+    )
+    const assignedLabels = task?.labels ?? []
+
+    function removeDescriptionDraft() {
+        if (!descriptionDraftKey) return
+        try {
+            window.localStorage.removeItem(descriptionDraftKey)
+        } catch {
+            toast.error("Não foi possível remover o rascunho local da descrição.")
+        }
+    }
+
+    function removeCommentDraft() {
+        if (!commentDraftKey) return
+        try {
+            window.localStorage.removeItem(commentDraftKey)
+        } catch {
+            toast.error("Não foi possível remover o rascunho local do comentário.")
+        }
+    }
+
+    function changeCommentDraft(value: string) {
+        setComment(value)
+        setHasCommentDraft(true)
+        if (!commentDraftKey) return
+        try {
+            window.localStorage.setItem(commentDraftKey, JSON.stringify({
+                value,
+                savedAt: Date.now(),
+            }))
+            storageErrorNotified.current = false
+        } catch {
+            if (!storageErrorNotified.current) {
+                toast.error("Não foi possível salvar o rascunho local do comentário.")
+                storageErrorNotified.current = true
+            }
+        }
+    }
+
+    function discardCommentDraft() {
+        removeCommentDraft()
+        setComment("")
+        setHasCommentDraft(false)
+    }
+
+    function startDescriptionEdit(recoverDraft = false) {
+        setDescriptionBaseUpdatedAt(task?.updatedAt.toISOString() ?? null)
+        if (!recoverDraft) {
+            setDescriptionDraft(task ? savedDescription : form.description)
+        }
+        setIsEditingDescription(true)
+    }
+
+    function changeDescriptionDraft(value: string) {
+        setDescriptionDraft(value)
+        if (!descriptionDraftKey) return
+        const baseDescription = task ? savedDescription : ""
+        if (value === baseDescription) {
+            removeDescriptionDraft()
+            setHasDescriptionDraft(false)
+            setIsStaleDescriptionDraft(false)
+            return
+        }
+        try {
+            window.localStorage.setItem(descriptionDraftKey, JSON.stringify({
+                value,
+                baseDescription,
+                savedAt: Date.now(),
+            }))
+            setHasDescriptionDraft(true)
+            setIsStaleDescriptionDraft(false)
+            storageErrorNotified.current = false
+        } catch {
+            if (!storageErrorNotified.current) {
+                toast.error("Não foi possível salvar o rascunho local da descrição.")
+                storageErrorNotified.current = true
+            }
+        }
+    }
+
+    function discardDescriptionEdit() {
+        removeDescriptionDraft()
+        setDescriptionDraft(savedDescription)
+        setForm((current) => ({ ...current, description: savedDescription }))
+        setHasDescriptionDraft(false)
+        setIsStaleDescriptionDraft(false)
+        setIsEditingDescription(false)
+    }
+
+    async function saveDescription() {
+        const normalizedDescription = descriptionDraft.trim()
+        const normalizedSavedDescription = savedDescription.trim()
+        if (normalizedDescription === normalizedSavedDescription) {
+            removeDescriptionDraft()
+            setDescriptionDraft(savedDescription)
+            setHasDescriptionDraft(false)
+            setIsStaleDescriptionDraft(false)
+            setIsEditingDescription(false)
+            return
+        }
+
+        const descriptionValue = normalizedDescription || null
+        const descriptionSchema = isEditing
+            ? updateTaskSchemaForPlan(plan).shape.description
+            : createTaskSchemaForPlan(plan).shape.description
+        const descriptionResult = descriptionSchema.safeParse(descriptionValue)
+        if (!descriptionResult.success) {
+            toast.error(descriptionResult.error.issues[0]?.message ?? "A descrição excede o limite do seu plano.")
+            return
+        }
+
+        if (!task) {
+            setForm((current) => ({ ...current, description: normalizedDescription }))
+            setSavedDescription(normalizedDescription)
+            setDescriptionDraft(normalizedDescription)
+            setIsEditingDescription(false)
+            toast.success("Descrição adicionada. Salve a tarefa para gravá-la.")
+            return
+        }
+
+        setSavingDescription(true)
+        try {
+            const updatedTask = await updateTask(projectId, task.id, {
+                description: descriptionValue,
+                expectedUpdatedAt:
+                    descriptionBaseUpdatedAt ?? task.updatedAt.toISOString(),
+            })
+            removeDescriptionDraft()
+            setSavedDescription(updatedTask.description ?? "")
+            setDescriptionBaseUpdatedAt(updatedTask.updatedAt.toISOString())
+            setDescriptionDraft(updatedTask.description ?? "")
+            setForm((current) => ({
+                ...current,
+                description: updatedTask.description ?? "",
+            }))
+            setHasDescriptionDraft(false)
+            setIsStaleDescriptionDraft(false)
+            setIsEditingDescription(false)
+            onTaskUpdated(updatedTask)
+            void getTaskActivities(projectId, task.id)
+                .then(setActivities)
+                .catch(() => toast.error("Não foi possível atualizar o histórico de atividades."))
+            toast.success("Descrição atualizada.")
+        } catch (error) {
+            if (error instanceof TaskConflictError) {
+                try {
+                    const latestTask = await getTask(projectId, task.id)
+                    onTaskUpdated(latestTask)
+                    setSavedDescription(latestTask.description ?? "")
+                    setDescriptionBaseUpdatedAt(latestTask.updatedAt.toISOString())
+                    setForm((current) => ({
+                        ...current,
+                        description: latestTask.description ?? "",
+                    }))
+                    setHasDescriptionDraft(true)
+                    setIsStaleDescriptionDraft(true)
+                    setIsEditingDescription(false)
+                    toast.error("A descrição foi atualizada em outro lugar. O rascunho foi mantido para revisão.")
+                } catch {
+                    toast.error("A tarefa mudou no servidor, mas não foi possível recarregar a versão atual. O rascunho foi mantido.")
+                }
+            } else {
+                toast.error(error instanceof Error ? error.message : "Não foi possível salvar a descrição.")
+            }
+        } finally {
+            setSavingDescription(false)
+        }
+    }
+
+    async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (!form.title.trim()) return;
-        onSubmit({ ...form, title: form.title.trim(), description: form.description.trim() })
+        const descriptionForSubmit = !task && isEditingDescription
+            ? descriptionDraft.trim()
+            : form.description;
+        if (!task) {
+            const descriptionResult = createTaskSchemaForPlan(plan)
+                .shape.description.safeParse(descriptionForSubmit || null);
+            if (!descriptionResult.success) {
+                toast.error(descriptionResult.error.issues[0]?.message ?? "A descrição excede o limite do seu plano.");
+                return;
+            }
+        }
+        const succeeded = await onSubmit({
+            ...form,
+            title: form.title.trim(),
+            description: task ? descriptionForSubmit : descriptionForSubmit.trim(),
+        })
+        if (!task && succeeded) {
+            removeDescriptionDraft()
+            setHasDescriptionDraft(false)
+        }
     }
     async function handleComment(event: React.FormEvent<HTMLFormElement>) {
         event.preventDefault(); if (!task || !comment.trim()) return;
         setSending(true);
-        try { const created = await createTaskComment(projectId, task.id, comment); setComments((items) => [...items, created]); setComment(""); }
+        try {
+            const created = await createTaskComment(projectId, task.id, comment)
+            setComments((items) => [...items, created])
+            removeCommentDraft()
+            setComment("")
+            setHasCommentDraft(false)
+        }
         catch { toast.error("Não foi possível enviar o comentário."); }
         finally { setSending(false); }
     }
@@ -95,6 +483,23 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
         setIsDeleting(true); await onDelete(); setIsDeleting(false);
     }
 
+    async function toggleTaskLabel(label: ProjectLabel) {
+        if (!task || updatingLabelId) return
+
+        setUpdatingLabelId(label.id)
+        try {
+            const isAssigned = task.labels.some((item) => item.id === label.id)
+            const labels = isAssigned
+                ? await removeTaskLabel(projectId, task.id, label.id)
+                : await addTaskLabel(projectId, task.id, label.id)
+            onTaskUpdated({ ...task, labels })
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Não foi possível atualizar as etiquetas da tarefa.")
+        } finally {
+            setUpdatingLabelId(null)
+        }
+    }
+
     return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
         <div role="dialog" aria-modal="true" aria-labelledby="task-modal-title" className="flex max-h-[min(88dvh,820px)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl">
             <header className="flex shrink-0 items-center justify-between border-b border-border px-5 py-3 sm:px-7">
@@ -105,10 +510,69 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                 <form onSubmit={handleSubmit} className="flex min-h-0 flex-col overflow-y-auto p-5 sm:p-7">
                     <h2 id="task-modal-title" className="mb-5 text-xl font-semibold">{isEditing ? "Editar tarefa" : "Nova tarefa"}</h2>
                     <div className="space-y-2"><label htmlFor="task-title" className="text-sm font-medium">Título</label><input id="task-title" autoFocus required maxLength={100} value={form.title} onChange={(e) => setForm((v) => ({...v,title:e.target.value}))} placeholder="Ex.: Criar página de login" className="w-full rounded-lg border border-input bg-background px-3.5 py-3 text-base font-medium outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"/></div>
-                    <div className="mt-6 space-y-2"><label htmlFor="task-description" className="flex items-center gap-2 text-sm font-semibold"><Activity size={16}/>Descrição</label><textarea id="task-description" rows={5} maxLength={1000} value={form.description} onChange={(e) => setForm((v) => ({...v,description:e.target.value}))} placeholder="Adicione uma descrição mais detalhada..." className="w-full resize-y rounded-lg border border-input bg-background px-3.5 py-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"/></div>
+                    <section className="mt-5 space-y-3">
+                        <div className="flex items-center justify-between gap-3">
+                            <h3 className="flex items-center gap-2 text-sm font-semibold"><Tag size={15}/>Etiquetas</h3>
+                            {isEditing && projectLabels.length > 0 && <button type="button" onClick={() => setIsLabelPickerOpen((current) => !current)} aria-expanded={isLabelPickerOpen} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground">{isLabelPickerOpen ? "Concluir" : "Adicionar"}<ChevronDown size={13} className={isLabelPickerOpen ? "rotate-180 transition-transform" : "transition-transform"}/></button>}
+                        </div>
+                        {isEditing ? <>
+                            {assignedLabels.length > 0
+                                ? <div className="flex flex-wrap gap-1.5">{assignedLabels.map((label) => <ProjectLabelBadge key={label.id} label={label}/>)}</div>
+                                : <p className="text-xs text-muted-foreground">Nenhuma etiqueta associada.</p>}
+                            {projectLabels.length === 0
+                                ? <p className="text-xs text-muted-foreground">Este projeto ainda não possui etiquetas. Crie-as no menu Etiquetas do projeto.</p>
+                                : isLabelPickerOpen && <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-border bg-background p-2">
+                                    {projectLabels.map((label) => {
+                                        const isAssigned = assignedLabels.some((item) => item.id === label.id)
+                                        return <button key={label.id} type="button" role="checkbox" aria-checked={isAssigned} onClick={() => void toggleTaskLabel(label)} disabled={updatingLabelId !== null} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition hover:bg-secondary disabled:opacity-60">
+                                            <span aria-hidden="true" className={`grid size-4 place-items-center rounded border ${isAssigned ? "border-primary bg-primary text-primary-foreground" : "border-input"}`}>{isAssigned && <Check size={11}/>}</span>
+                                            <ProjectLabelBadge label={label}/>
+                                            {updatingLabelId === label.id && <LoaderCircle size={13} className="ml-auto animate-spin"/>}
+                                        </button>
+                                    })}
+                                </div>}
+                        </> : <p className="text-xs text-muted-foreground">Salve a tarefa antes de associar etiquetas.</p>}
+                    </section>
+                    <section className="mt-6 space-y-3">
+                        <div className="flex items-center justify-between gap-3">
+                            <h3 className="flex items-center gap-2 text-sm font-semibold"><Activity size={16}/>Descrição</h3>
+                            {!isEditingDescription && <button type="button" onClick={() => startDescriptionEdit()} className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground"><Pencil size={13}/>{savedDescription.trim() ? "Editar" : "Adicionar descrição"}</button>}
+                        </div>
+                        {isEditingDescription ? <>
+                            <textarea id="task-description" rows={5} maxLength={descriptionDraft.length <= descriptionLimit ? descriptionLimit : undefined} value={descriptionDraft} onChange={(event) => changeDescriptionDraft(event.target.value)} placeholder="Adicione uma descrição mais detalhada..." className="w-full resize-y rounded-lg border border-input bg-background px-3.5 py-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"/>
+                            <p className={`text-right text-xs ${descriptionDraft.length > descriptionLimit ? "text-warning" : "text-muted-foreground"}`}>{descriptionDraft.length.toLocaleString("pt-BR")} / {descriptionLimit.toLocaleString("pt-BR")}</p>
+                            {isEditing && savedDescription.length > descriptionLimit && <p className="text-xs text-warning">Esta descrição salva excede o limite do seu plano. Reduza-a para atualizá-la; os demais campos podem ser salvos normalmente.</p>}
+                            <div className="flex justify-end gap-2">
+                                <button type="button" onClick={discardDescriptionEdit} disabled={savingDescription} className="rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-secondary disabled:opacity-50">Cancelar</button>
+                                <button type="button" onClick={() => void saveDescription()} disabled={savingDescription || descriptionDraft.trim() === savedDescription.trim()} className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">{savingDescription && <LoaderCircle size={14} className="animate-spin"/>}Salvar descrição</button>
+                            </div>
+                        </> : <>
+                            {savedDescription.trim()
+                                ? <p className="whitespace-pre-wrap break-words text-sm leading-6 text-card-foreground">{savedDescription}</p>
+                                : <p className="rounded-lg border border-dashed border-border px-3 py-3 text-sm text-muted-foreground">Sem descrição. Adicione uma para dar mais contexto à tarefa.</p>}
+                            {hasDescriptionDraft && <div role="status" className="flex flex-col gap-2 rounded-lg border border-warning/30 bg-warning/5 p-3 sm:flex-row sm:items-center sm:justify-between">
+                                <p className="text-xs text-muted-foreground">{isStaleDescriptionDraft ? "O rascunho é baseado em uma descrição anterior. Ele não foi aplicado porque a descrição salva mudou." : "Há uma descrição não enviada salva como rascunho local."}</p>
+                                <div className="flex shrink-0 gap-2">
+                                    <button type="button" onClick={() => startDescriptionEdit(true)} className="text-xs font-semibold text-primary hover:underline">{isStaleDescriptionDraft ? "Revisar rascunho" : "Continuar edição"}</button>
+                                    <button type="button" onClick={discardDescriptionEdit} className="text-xs font-medium text-muted-foreground hover:text-foreground">Descartar</button>
+                                </div>
+                            </div>}
+                            {isEditing && savedDescription.length > descriptionLimit && <p className="text-xs text-warning">A descrição salva excede o limite do seu plano. Você pode atualizar os demais campos sem alterá-la.</p>}
+                        </>}
+                    </section>
+                    <section className="mt-6 space-y-3 border-t border-border pt-5">
+                        <div className="flex items-center justify-between gap-3">
+                            <div><h3 className="text-sm font-semibold">Anexos</h3><p className="mt-0.5 text-xs text-muted-foreground">Disponível em breve</p></div>
+                            <button type="button" disabled title="Disponível em breve" className="inline-flex cursor-not-allowed items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-medium text-muted-foreground opacity-60"><Paperclip size={14}/>Anexar arquivo</button>
+                        </div>
+                        <div aria-hidden="true" className="space-y-2 rounded-lg border border-dashed border-border p-3">
+                            <div className="h-3 w-2/3 animate-pulse rounded bg-muted"/>
+                            <div className="h-3 w-1/2 animate-pulse rounded bg-muted"/>
+                        </div>
+                    </section>
                     <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                        <label className="space-y-2 text-sm font-medium">Coluna<select value={form.status} onChange={(e) => setForm((v) => ({...v,status:e.target.value}))} className="block w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal">{columns.map((column) => <option key={column.id} value={column.id}>{column.name}</option>)}</select></label>
-                        <label className="space-y-2 text-sm font-medium">Prioridade<select value={form.priority} onChange={(e) => setForm((v) => ({...v,priority:e.target.value as TaskFormData["priority"]}))} className="block w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"><option value="low">Baixa</option><option value="medium">Média</option><option value="high">Alta</option></select></label>
+                        <label className="space-y-2 text-sm font-medium">Coluna<select value={form.status} onChange={(e) => setForm((v) => ({...v,status:e.target.value}))} className="select-control block w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal">{columns.map((column) => <option key={column.id} value={column.id}>{column.name}</option>)}</select></label>
+                        <label className="space-y-2 text-sm font-medium">Prioridade<select value={form.priority} onChange={(e) => setForm((v) => ({...v,priority:e.target.value as TaskFormData["priority"]}))} className="select-control block w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"><option value="low">Baixa</option><option value="medium">Média</option><option value="high">Alta</option></select></label>
                         <div className="space-y-2 text-sm font-medium sm:col-span-2"><label htmlFor="task-due-date">Data de entrega</label><div className="flex items-center gap-3"><DatePicker id="task-due-date" selected={form.dueDate} onChange={(date: Date | null) => setForm((v) => ({...v,dueDate:date}))} dateFormat="dd/MM/yyyy" placeholderText="Selecione uma data" className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm font-normal"/><button type="button" onClick={() => setForm((v) => ({...v,dueDate:null}))} className="text-sm text-muted-foreground hover:text-primary">Limpar</button></div></div>
                     </div>
                     <footer className="mt-auto flex flex-col-reverse justify-between gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:mt-7">
@@ -119,9 +583,69 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                 <aside className="flex min-h-[260px] min-w-0 flex-col border-t border-border bg-background/40 md:min-h-0 md:border-l md:border-t-0">
                     <div className="flex items-center gap-2 border-b border-border px-5 py-4 text-sm font-semibold"><MessageSquare size={17}/>Comentários e atividade</div>
                     <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
-                        {isEditing ? loadingComments ? <p className="text-sm text-muted-foreground">Carregando comentários...</p> : comments.length ? comments.map((item) => <article key={item.id} className="flex gap-3"><div className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/15 text-xs font-semibold text-primary">{(item.author?.name ?? "U").slice(0,2).toUpperCase()}</div><div className="min-w-0 flex-1"><div className="flex items-start justify-between gap-2"><p className="text-sm"><span className="font-semibold">{item.author?.name ?? "Usuário"}</span><span className="ml-2 text-xs text-muted-foreground">{new Intl.DateTimeFormat("pt-BR", {dateStyle:"medium",timeStyle:"short"}).format(item.createdAt)}</span></p>{item.userId === session?.user.id && editingCommentId !== item.id && <button type="button" onClick={() => { setEditingCommentId(item.id); setEditingText(item.content); }} aria-label="Editar comentário" className="rounded-md p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"><Pencil size={14}/></button>}</div>{editingCommentId === item.id ? <div className="mt-2"><textarea autoFocus rows={3} maxLength={2000} value={editingText} onChange={(event) => setEditingText(event.target.value)} className="w-full resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus:border-primary"/><div className="mt-2 flex justify-end gap-2"><button type="button" onClick={() => setCommentToDelete(item)} className="mr-auto inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs text-danger hover:bg-danger/10"><Trash2 size={13}/>Excluir</button><button type="button" onClick={() => setEditingCommentId(null)} className="rounded-md border border-border px-2.5 py-1.5 text-xs">Cancelar</button><button type="button" onClick={() => saveComment(item.id)} disabled={!editingText.trim()} className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-50"><Check size={13}/>Salvar</button></div></div> : <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-card-foreground">{item.content}</p>}</div></article>) : <p className="text-sm text-muted-foreground">Ainda não há comentários. Comece a conversa.</p> : <p className="text-sm text-muted-foreground">Os comentários ficarão disponíveis depois de criar a tarefa.</p>}
+                        {isEditing
+                            ? loadingComments && loadingActivities && timelineEntries.length === 0
+                                ? <p className="text-sm text-muted-foreground">Carregando comentários e atividades...</p>
+                                : timelineEntries.length > 0
+                                    ? timelineEntries.map((entry) => {
+                                        if (entry.kind === "comment") {
+                                            const item = entry.item
+                                            const authorName = item.author?.name ?? "Usuário"
+                                            return <article key={`comment-${item.id}`} className="flex gap-3">
+                                                <UserAvatar name={authorName} image={item.author?.image} className="size-8 rounded-full text-xs"/>
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="flex items-start justify-between gap-2">
+                                                        <p className="text-sm">
+                                                            <span className="font-semibold">{authorName}</span>
+                                                            <time dateTime={item.createdAt.toISOString()} className="ml-2 text-xs text-muted-foreground">{formatTimelineDate(item.createdAt)}</time>
+                                                        </p>
+                                                        {item.userId === session?.user.id && editingCommentId !== item.id && <button type="button" onClick={() => { setEditingCommentId(item.id); setEditingText(item.content); }} aria-label="Editar comentário" className="rounded-md p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"><Pencil size={14}/></button>}
+                                                    </div>
+                                                    {editingCommentId === item.id
+                                                        ? <div className="mt-2">
+                                                            <textarea autoFocus rows={3} maxLength={2000} value={editingText} onChange={(event) => setEditingText(event.target.value)} className="w-full resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus:border-primary"/>
+                                                            <div className="mt-2 flex justify-end gap-2">
+                                                                <button type="button" onClick={() => setCommentToDelete(item)} className="mr-auto inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs text-danger hover:bg-danger/10"><Trash2 size={13}/>Excluir</button>
+                                                                <button type="button" onClick={() => setEditingCommentId(null)} className="rounded-md border border-border px-2.5 py-1.5 text-xs">Cancelar</button>
+                                                                <button type="button" onClick={() => saveComment(item.id)} disabled={!editingText.trim()} className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-50"><Check size={13}/>Salvar</button>
+                                                            </div>
+                                                        </div>
+                                                        : <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-card-foreground">{item.content}</p>}
+                                                </div>
+                                            </article>
+                                        }
+
+                                        const activity = entry.item
+                                        const authorName = activity.author?.name ?? "Usuário"
+                                        const descriptionChanges = activity.changes.filter((change) => change.field === "description")
+                                        return <article key={`activity-${activity.id}`} className="flex gap-3">
+                                            <div className="relative size-8 shrink-0">
+                                                <UserAvatar name={authorName} image={activity.author?.image} className="size-8 rounded-full text-xs"/>
+                                                <span aria-hidden="true" className="absolute -bottom-0.5 -right-0.5 grid size-4 place-items-center rounded-full border border-card bg-secondary text-muted-foreground"><Activity size={10}/></span>
+                                            </div>
+                                            <div className="min-w-0 flex-1">
+                                                <p className="text-sm leading-5"><span className="font-semibold">{authorName}</span> {getActivitySummary(activity)}.</p>
+                                                <time dateTime={activity.createdAt.toISOString()} className="mt-1 block text-xs text-muted-foreground">{formatTimelineDate(activity.createdAt)}</time>
+                                                {descriptionChanges.map((change, index) => <details key={`${activity.id}-description-${index}`} className="mt-2 rounded-md bg-secondary/60 px-2.5 py-2 text-xs">
+                                                    <summary className="cursor-pointer font-medium text-muted-foreground">Ver descrição anterior e atual</summary>
+                                                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                                                        <div><p className="font-semibold text-muted-foreground">Antes</p><p className="mt-1 max-h-24 overflow-y-auto whitespace-pre-wrap break-words">{change.oldValue ?? "Sem descrição"}</p></div>
+                                                        <div><p className="font-semibold text-muted-foreground">Depois</p><p className="mt-1 max-h-24 overflow-y-auto whitespace-pre-wrap break-words">{change.newValue ?? "Sem descrição"}</p></div>
+                                                    </div>
+                                                </details>)}
+                                            </div>
+                                        </article>
+                                    })
+                                    : <p className="text-sm text-muted-foreground">Ainda não há comentários ou atividades. Comece a conversa.</p>
+                            : <p className="text-sm text-muted-foreground">Os comentários ficarão disponíveis depois de criar a tarefa.</p>}
                     </div>
-                    {isEditing && <form onSubmit={handleComment} className="border-t border-border p-4"><textarea rows={2} maxLength={2000} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Escrever um comentário..." className="w-full resize-none rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"/><div className="mt-2 flex justify-end"><button type="submit" disabled={!comment.trim() || sending} className="inline-flex items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-sm font-semibold text-primary-foreground transition hover:brightness-110 disabled:opacity-50">{sending ? <LoaderCircle size={15} className="animate-spin"/> : <Send size={15}/>}Comentar</button></div></form>}
+                    {isEditing && <form onSubmit={handleComment} className="border-t border-border p-4">
+                        <textarea rows={2} maxLength={2000} value={comment} onChange={(event) => changeCommentDraft(event.target.value)} placeholder="Escrever um comentário..." className="w-full resize-none rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"/>
+                        <div className="mt-2 flex justify-between gap-2">
+                            {hasCommentDraft && <button type="button" onClick={discardCommentDraft} className="rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground">Descartar rascunho</button>}
+                            <button type="submit" disabled={!comment.trim() || sending} className="ml-auto inline-flex items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-sm font-semibold text-primary-foreground transition hover:brightness-110 disabled:opacity-50">{sending ? <LoaderCircle size={15} className="animate-spin"/> : <Send size={15}/>}Comentar</button>
+                        </div>
+                    </form>}
                 </aside>
             </div>
         </div>

@@ -169,6 +169,34 @@
       "when": 1796003544104,
       "tag": "0025_add_project_pinning",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796086324381,
+      "tag": "0026_task_activities",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796087115301,
+      "tag": "0027_unique_hannibal_king",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796089104202,
+      "tag": "0028_project_column_options",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796091054492,
+      "tag": "0029_project_members_invitations",
+      "breakpoints": true
     }
   ]
 }

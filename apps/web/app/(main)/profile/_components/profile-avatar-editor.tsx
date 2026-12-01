@@ -11,15 +11,14 @@ export function ProfileAvatarEditor({ initialImage }: { initialImage: string | n
   const [url, setUrl] = useState(initialImage ?? "");
   const [saving, setSaving] = useState(false);
 
-  async function save(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function updateAvatar(nextUrl: string) {
     setSaving(true);
     try {
       const response = await fetch(`${API_BASE_PATH}/users/me/avatar`, {
         method: "PATCH",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
+        body: JSON.stringify({ url: nextUrl }),
       });
       if (!response.ok) {
         const result: unknown = await response.json();
@@ -33,13 +32,19 @@ export function ProfileAvatarEditor({ initialImage }: { initialImage: string | n
         throw new Error(message);
       }
 
-      toast.success(url.trim() ? "Foto de perfil atualizada." : "Foto de perfil removida.");
+      toast.success(nextUrl.trim() ? "Foto de perfil atualizada." : "Foto de perfil removida.");
+      setUrl(nextUrl);
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível atualizar a foto.");
     } finally {
       setSaving(false);
     }
+  }
+
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await updateAvatar(url);
   }
 
   return (
@@ -65,7 +70,17 @@ export function ProfileAvatarEditor({ initialImage }: { initialImage: string | n
           className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm font-normal outline-none focus:border-primary"
         />
       </label>
-      <div className="flex justify-end">
+      <div className="flex justify-between">
+        {initialImage ? (
+          <button
+            type="button"
+            onClick={() => void updateAvatar("")}
+            disabled={saving}
+            className="h-10 rounded-lg border border-border px-4 text-sm font-medium text-danger transition hover:bg-danger/10 disabled:opacity-50"
+          >
+            Remover foto
+          </button>
+        ) : <span />}
         <button
           type="submit"
           disabled={saving || url === (initialImage ?? "")}

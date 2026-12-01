@@ -1,11 +1,19 @@
 
-import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, eq, inArray, isNull, max, ne, sql } from 'drizzle-orm';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { and, asc, eq, inArray, isNull, max, or, sql } from 'drizzle-orm';
 import { UpdateTaskDto } from './dto/update-task.dto.js';
 import { CreateTaskDto } from './dto/create-task.dto.js';
 import { DATABASE_CONNECTION } from '../database/database-connection.js';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '../database/schema/index.js';
+import type { TaskActivityChange } from '../database/schema/tasks.js';
 
 @Injectable()
 export class TasksService {
@@ -15,19 +23,21 @@ export class TasksService {
   ) { }
 
   async findAll(userId: string, projectId: string) {
-    await this.ensureProjectOwnership(userId, projectId);
+    await this.ensureProjectAccess(userId, projectId);
 
-    return this.db.query.tasks.findMany({
+    const tasks = await this.db.query.tasks.findMany({
       where: eq(schema.tasks.projectId, projectId),
       orderBy: (tasks, { asc }) => [
         asc(tasks.status),
         asc(tasks.position),
       ],
     });
+
+    return this.attachLabels(tasks);
   }
 
   async findOne(userId: string, projectId: string, id: string) {
-    await this.ensureProjectOwnership(userId, projectId);
+    await this.ensureProjectAccess(userId, projectId);
 
     const task = await this.db.query.tasks.findFirst({
       where: and(
@@ -40,7 +50,7 @@ export class TasksService {
       throw new NotFoundException('Tarefa não encontrada');
     }
 
-    return task;
+    return { ...task, labels: await this.findTaskLabels(task.id) };
   }
 
   async findComments(userId: string, projectId: string, taskId: string) {
@@ -50,6 +60,115 @@ export class TasksService {
       orderBy: (comments, { asc }) => [asc(comments.createdAt)],
       with: { author: { columns: { id: true, name: true, image: true } } },
     });
+  }
+
+  async findActivities(userId: string, projectId: string, taskId: string) {
+    await this.ensureTaskOwnership(userId, projectId, taskId);
+    return this.db.query.taskActivities.findMany({
+      where: eq(schema.taskActivities.taskId, taskId),
+      orderBy: (activities, { asc }) => [asc(activities.createdAt)],
+      with: { author: { columns: { id: true, name: true, image: true } } },
+    });
+  }
+
+  async findLabels(userId: string, projectId: string, taskId: string) {
+    await this.ensureTaskOwnership(userId, projectId, taskId);
+    return this.findTaskLabels(taskId);
+  }
+
+  async addLabel(
+    userId: string,
+    projectId: string,
+    taskId: string,
+    labelId: string,
+  ) {
+    await this.ensureTaskOwnership(userId, projectId, taskId);
+
+    await this.db.transaction(async (tx) => {
+      const [task] = await tx
+        .select({ id: schema.tasks.id })
+        .from(schema.tasks)
+        .where(
+          and(
+            eq(schema.tasks.id, taskId),
+            eq(schema.tasks.projectId, projectId),
+          ),
+        )
+        .for('update');
+      if (!task) {
+        throw new NotFoundException('Tarefa não encontrada.');
+      }
+
+      const [label] = await tx
+        .select({ id: schema.projectLabels.id })
+        .from(schema.projectLabels)
+        .where(
+          and(
+            eq(schema.projectLabels.id, labelId),
+            eq(schema.projectLabels.projectId, projectId),
+          ),
+        )
+        .for('update');
+      if (!label) {
+        throw new NotFoundException('Etiqueta não encontrada neste projeto.');
+      }
+
+      await tx
+        .insert(schema.taskLabels)
+        .values({ taskId, labelId })
+        .onConflictDoNothing();
+    });
+
+    return this.findTaskLabels(taskId);
+  }
+
+  async removeLabel(
+    userId: string,
+    projectId: string,
+    taskId: string,
+    labelId: string,
+  ) {
+    await this.ensureTaskOwnership(userId, projectId, taskId);
+
+    await this.db.transaction(async (tx) => {
+      const [task] = await tx
+        .select({ id: schema.tasks.id })
+        .from(schema.tasks)
+        .where(
+          and(
+            eq(schema.tasks.id, taskId),
+            eq(schema.tasks.projectId, projectId),
+          ),
+        )
+        .for('update');
+      if (!task) {
+        throw new NotFoundException('Tarefa não encontrada.');
+      }
+
+      const [label] = await tx
+        .select({ id: schema.projectLabels.id })
+        .from(schema.projectLabels)
+        .where(
+          and(
+            eq(schema.projectLabels.id, labelId),
+            eq(schema.projectLabels.projectId, projectId),
+          ),
+        );
+      if (!label) {
+        throw new NotFoundException('Etiqueta não encontrada neste projeto.');
+      }
+
+      await tx
+        .delete(schema.taskLabels)
+        .where(
+          and(
+            eq(schema.taskLabels.taskId, taskId),
+            eq(schema.taskLabels.labelId, labelId),
+          ),
+        );
+    });
+
+    return this.findTaskLabels(taskId);
   }
 
   async createComment(userId: string, projectId: string, taskId: string, content: string) {
@@ -104,7 +223,8 @@ export class TasksService {
   }
 
   async create(userId: string, projectId: string, dto: CreateTaskDto) {
-    const project = await this.ensureProjectOwnership(userId, projectId);
+    const project = await this.ensureProjectAccess(userId, projectId);
+    await this.validateDescriptionLength(project.userId, dto.description);
     const status = dto.status ?? 'todo';
     if (!project.columns.some((column) => column.id === status)) {
       throw new BadRequestException('A coluna selecionada não existe neste projeto.');
@@ -129,7 +249,15 @@ export class TasksService {
         })
         .returning();
 
-      return task;
+      await tx.insert(schema.taskActivities).values({
+        id: crypto.randomUUID(),
+        taskId: task.id,
+        userId,
+        action: 'created',
+        changes: [{ field: 'title', oldValue: null, newValue: task.title }],
+      });
+
+      return { ...task, labels: [] };
     });
   }
 
@@ -141,8 +269,17 @@ export class TasksService {
         .where(
           and(
             eq(schema.projects.id, projectId),
-            eq(schema.projects.userId, userId),
             isNull(schema.projects.deletedAt),
+            or(
+              eq(schema.projects.userId, userId),
+              inArray(
+                schema.projects.id,
+                tx
+                  .select({ projectId: schema.projectMembers.projectId })
+                  .from(schema.projectMembers)
+                  .where(eq(schema.projectMembers.userId, userId)),
+              ),
+            ),
           ),
         )
         .for('update');
@@ -211,6 +348,26 @@ export class TasksService {
           ),
         );
 
+      const completedColumnName =
+        project.columns.find((column) => column.id === 'completed')?.name ??
+        'Concluído';
+      const previousColumnName =
+        project.columns.find((column) => column.id === columnId)?.name ??
+        columnId;
+      await tx.insert(schema.taskActivities).values(
+        openTasks.map((task) => ({
+          id: crypto.randomUUID(),
+          taskId: task.id,
+          userId,
+          action: 'updated' as const,
+          changes: [{
+            field: 'status' as const,
+            oldValue: previousColumnName,
+            newValue: completedColumnName,
+          }],
+        })),
+      );
+
       return {
         completedAt,
         tasks: openTasks.map((task, index) => ({
@@ -250,8 +407,17 @@ export class TasksService {
         .where(
           and(
             eq(schema.projects.id, projectId),
-            eq(schema.projects.userId, userId),
             isNull(schema.projects.deletedAt),
+            or(
+              eq(schema.projects.userId, userId),
+              inArray(
+                schema.projects.id,
+                tx
+                  .select({ projectId: schema.projectMembers.projectId })
+                  .from(schema.projectMembers)
+                  .where(eq(schema.projectMembers.userId, userId)),
+              ),
+            ),
           ),
         )
         .for('update');
@@ -346,6 +512,25 @@ export class TasksService {
             inArray(schema.tasks.id, changedIds),
           ),
         );
+
+      const completedColumnName =
+        project.columns.find((column) => column.id === 'completed')?.name ??
+        'Concluído';
+      await tx.insert(schema.taskActivities).values(
+        restorePositions.map((task) => ({
+          id: crypto.randomUUID(),
+          taskId: task.id,
+          userId,
+          action: 'updated' as const,
+          changes: [{
+            field: 'status' as const,
+            oldValue: completedColumnName,
+            newValue:
+              project.columns.find((column) => column.id === task.status)?.name ??
+              task.status,
+          }],
+        })),
+      );
     });
 
     return { success: true };
@@ -357,48 +542,101 @@ export class TasksService {
     id: string,
     dto: UpdateTaskDto,
   ) {
-    const project = await this.ensureProjectOwnership(userId, projectId);
+    const project = await this.ensureProjectAccess(userId, projectId);
+    await this.validateDescriptionLength(project.userId, dto.description);
 
     if (dto.status && !project.columns.some((column) => column.id === dto.status)) {
       throw new BadRequestException('A coluna selecionada não existe neste projeto.');
     }
 
-    const existingTask = await this.db.query.tasks.findFirst({
-      where: and(
-        eq(schema.tasks.id, id),
-        eq(schema.tasks.projectId, projectId),
-      ),
+    const task = await this.db.transaction(async (tx) => {
+      const [existingTask] = await tx
+        .select()
+        .from(schema.tasks)
+        .where(
+          and(
+            eq(schema.tasks.id, id),
+            eq(schema.tasks.projectId, projectId),
+          ),
+        )
+        .for('update');
+
+      if (!existingTask) {
+        throw new NotFoundException('Tarefa não encontrada');
+      }
+
+      let expectedUpdatedAt: Date | undefined;
+      if (dto.description !== undefined) {
+        if (
+          typeof dto.expectedUpdatedAt !== 'string' ||
+          Number.isNaN(new Date(dto.expectedUpdatedAt).getTime())
+        ) {
+          throw new BadRequestException(
+            'A versão da tarefa é obrigatória para atualizar sua descrição.',
+          );
+        }
+        expectedUpdatedAt = new Date(dto.expectedUpdatedAt);
+        if (existingTask.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
+          throw new ConflictException(
+            'A tarefa foi atualizada. Recarregue-a antes de salvar a descrição.',
+          );
+        }
+      }
+
+      const changes = this.getUpdateActivityChanges(
+        existingTask,
+        dto,
+        project.columns,
+      );
+      const { dueDate, ...taskFields } = dto;
+      delete taskFields.expectedUpdatedAt;
+      const [task] = await tx
+        .update(schema.tasks)
+        .set({
+          ...taskFields,
+          ...(dueDate === undefined
+            ? {}
+            : { dueDate: dueDate === null ? null : new Date(dueDate) }),
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(schema.tasks.id, id),
+            eq(schema.tasks.projectId, projectId),
+            ...(expectedUpdatedAt
+              ? [eq(schema.tasks.updatedAt, expectedUpdatedAt)]
+              : []),
+          ),
+        )
+        .returning();
+
+      if (!task) {
+        if (expectedUpdatedAt) {
+          throw new ConflictException(
+            'A tarefa foi atualizada. Recarregue-a antes de salvar a descrição.',
+          );
+        }
+        throw new NotFoundException('Tarefa não encontrada');
+      }
+
+      if (changes.length > 0) {
+        await tx.insert(schema.taskActivities).values({
+          id: crypto.randomUUID(),
+          taskId: task.id,
+          userId,
+          action: 'updated',
+          changes,
+        });
+      }
+
+      return task;
     });
 
-    if (!existingTask) {
-      throw new NotFoundException('Tarefa não encontrada');
-    }
-
-    const [task] = await this.db
-      .update(schema.tasks)
-      .set({
-        ...dto,
-        dueDate:
-          dto.dueDate === null
-            ? null
-            : dto.dueDate
-              ? new Date(dto.dueDate)
-              : null,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(schema.tasks.id, id),
-          eq(schema.tasks.projectId, projectId),
-        ),
-      )
-      .returning();
-
-    return task;
+    return { ...task, labels: await this.findTaskLabels(task.id) };
   }
 
   async remove(userId: string, projectId: string, id: string) {
-    await this.ensureProjectOwnership(userId, projectId);
+    await this.ensureProjectAccess(userId, projectId);
 
     const [task] = await this.db
       .delete(schema.tasks)
@@ -417,14 +655,84 @@ export class TasksService {
     return task;
   }
 
-  private async ensureProjectOwnership(userId: string, projectId: string) {
+  private getUpdateActivityChanges(
+    existingTask: typeof schema.tasks.$inferSelect,
+    dto: UpdateTaskDto,
+    columns: { id: string; name: string }[],
+  ): TaskActivityChange[] {
+    const changes: TaskActivityChange[] = [];
+    const addChange = (
+      field: TaskActivityChange['field'],
+      oldValue: string | null,
+      newValue: string | null,
+    ) => {
+      if (oldValue !== newValue) {
+        changes.push({ field, oldValue, newValue });
+      }
+    };
+
+    if (dto.title !== undefined) {
+      addChange('title', existingTask.title, dto.title);
+    }
+
+    if (dto.description !== undefined) {
+      addChange(
+        'description',
+        existingTask.description,
+        dto.description,
+      );
+    }
+
+    if (dto.priority !== undefined) {
+      const priorityLabels = {
+        low: 'Baixa',
+        medium: 'Média',
+        high: 'Alta',
+      } as const;
+      addChange(
+        'priority',
+        priorityLabels[existingTask.priority],
+        priorityLabels[dto.priority],
+      );
+    }
+
+    if (dto.dueDate !== undefined) {
+      const oldValue = existingTask.dueDate?.toISOString() ?? null;
+      const newValue =
+        dto.dueDate === null ? null : new Date(dto.dueDate).toISOString();
+      addChange('dueDate', oldValue, newValue);
+    }
+
+    if (dto.status !== undefined && dto.status !== existingTask.status) {
+      const columnLabel = (columnId: string) =>
+        columns.find((column) => column.id === columnId)?.name ?? columnId;
+      addChange(
+        'status',
+        columnLabel(existingTask.status),
+        columnLabel(dto.status),
+      );
+    }
+
+    return changes;
+  }
+
+  private async ensureProjectAccess(userId: string, projectId: string) {
     const project = await this.db.query.projects.findFirst({
       where: and(
         eq(schema.projects.id, projectId),
-        eq(schema.projects.userId, userId),
         isNull(schema.projects.deletedAt),
+        or(
+          eq(schema.projects.userId, userId),
+          inArray(
+            schema.projects.id,
+            this.db
+              .select({ projectId: schema.projectMembers.projectId })
+              .from(schema.projectMembers)
+              .where(eq(schema.projectMembers.userId, userId)),
+          ),
+        ),
       ),
-      columns: { id: true, columns: true },
+      columns: { id: true, userId: true, columns: true },
     });
 
     if (!project) {
@@ -434,8 +742,99 @@ export class TasksService {
     return project;
   }
 
+  private async validateDescriptionLength(
+    userId: string,
+    description: unknown,
+  ) {
+    if (description === undefined || description === null) return;
+    if (typeof description !== 'string') {
+      throw new BadRequestException('A descrição da tarefa é inválida.');
+    }
+
+    const [account] = await this.db
+      .select({ plan: schema.user.plan })
+      .from(schema.user)
+      .where(eq(schema.user.id, userId));
+
+    if (!account) {
+      throw new NotFoundException('Conta não encontrada.');
+    }
+
+    const descriptionLimit = account.plan === 'premium' ? 10000 : 2000;
+    if (description.length > descriptionLimit) {
+      const planName = account.plan === 'premium' ? 'Premium' : 'Free';
+      throw new BadRequestException(
+        `A descrição da tarefa deve ter no máximo ${descriptionLimit} caracteres no plano ${planName}.`,
+      );
+    }
+  }
+
+  private async findTaskLabels(taskId: string) {
+    const assignedLabels = await this.db.query.taskLabels.findMany({
+      where: eq(schema.taskLabels.taskId, taskId),
+      with: {
+        label: {
+          columns: {
+            id: true,
+            projectId: true,
+            name: true,
+            color: true,
+          },
+        },
+      },
+    });
+    return assignedLabels.map(({ label }) => label);
+  }
+
+  private async attachLabels<T extends { id: string }>(tasks: T[]) {
+    const labelsByTaskId = await this.getLabelsByTaskIds(
+      tasks.map((task) => task.id),
+    );
+    return tasks.map((task) => ({
+      ...task,
+      labels: labelsByTaskId.get(task.id) ?? [],
+    }));
+  }
+
+  private async getLabelsByTaskIds(taskIds: string[]) {
+    const labelsByTaskId = new Map<
+      string,
+      {
+        id: string;
+        projectId: string;
+        name: string;
+        color: string;
+      }[]
+    >();
+    if (taskIds.length === 0) return labelsByTaskId;
+
+    const rows = await this.db
+      .select({
+        taskId: schema.taskLabels.taskId,
+        id: schema.projectLabels.id,
+        projectId: schema.projectLabels.projectId,
+        name: schema.projectLabels.name,
+        color: schema.projectLabels.color,
+      })
+      .from(schema.taskLabels)
+      .innerJoin(
+        schema.projectLabels,
+        eq(schema.taskLabels.labelId, schema.projectLabels.id),
+      )
+      .where(inArray(schema.taskLabels.taskId, taskIds))
+      .orderBy(asc(schema.projectLabels.name));
+
+    for (const { taskId, ...label } of rows) {
+      const taskLabels = labelsByTaskId.get(taskId) ?? [];
+      taskLabels.push(label);
+      labelsByTaskId.set(taskId, taskLabels);
+    }
+
+    return labelsByTaskId;
+  }
+
   private async ensureTaskOwnership(userId: string, projectId: string, taskId: string) {
-    await this.ensureProjectOwnership(userId, projectId);
+    await this.ensureProjectAccess(userId, projectId);
     const task = await this.db.query.tasks.findFirst({
       where: and(eq(schema.tasks.id, taskId), eq(schema.tasks.projectId, projectId)),
       columns: { id: true },

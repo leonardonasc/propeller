@@ -10,6 +10,7 @@ interface ProjectCardProps {
   id: string;
   name: string;
   description: string | null;
+  accessRole: "owner" | "member";
   isPinned: boolean;
   archived?: boolean;
   selection?: {
@@ -18,8 +19,9 @@ interface ProjectCardProps {
   };
 }
 
-export function ProjectCard({ id, name, description, isPinned, archived = false, selection }: ProjectCardProps) {
+export function ProjectCard({ id, name, description, accessRole, isPinned, archived = false, selection }: ProjectCardProps) {
   const router = useRouter();
+  const isOwner = accessRole === "owner";
 
   async function toggleArchive() {
     try {
@@ -62,13 +64,14 @@ export function ProjectCard({ id, name, description, isPinned, archived = false,
               <span aria-hidden="true" className={`size-2 rounded-full ${archived ? "bg-danger" : "bg-success"}`} />
               {archived ? "Arquivado" : "Ativo"}
             </span>
+            {!isOwner && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">Compartilhado</span>}
             <ArrowUpRight size={16} className="text-muted-foreground transition group-hover:text-primary"/>
           </div>
         </div>
         <h2 className="text-sm font-semibold transition-colors group-hover:text-primary">{name}</h2>
         <p className="mt-1.5 line-clamp-2 min-h-10 text-[13px] leading-5 text-muted-foreground">{description || "Sem descrição para este projeto."}</p>
       </Link>
-      <div className="mt-4 flex items-center justify-between gap-2 border-t border-border pt-3">
+      {isOwner && <div className="mt-4 flex items-center justify-between gap-2 border-t border-border pt-3">
         <div className="flex items-center gap-1">
           <button
             type="button"
@@ -82,7 +85,7 @@ export function ProjectCard({ id, name, description, isPinned, archived = false,
           </button>
         </div>
         <button type="button" onClick={toggleArchive} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground">{archived ? <RotateCcw size={14}/> : <Archive size={14}/>} {archived ? "Restaurar" : "Arquivar"}</button>
-      </div>
+      </div>}
     </article>
   );
 }

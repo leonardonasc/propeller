@@ -1,9 +1,14 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, count, desc, eq, ilike, isNull, or } from 'drizzle-orm';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { and, asc, count, desc, eq, ilike, isNull, ne, or } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { DATABASE_CONNECTION } from '../database/database-connection.js';
 import * as schema from '../database/schema/index.js';
 import { UpdateAdminUserDto } from './dto/update-admin-user.dto.js';
+import {
+  isUsernameUniqueViolation,
+  isValidUsername,
+  normalizeUsername,
+} from '../users/username.js';
 
 @Injectable()
 export class AdminService {
@@ -19,6 +24,7 @@ export class AdminService {
       this.db.select({
         id: schema.user.id,
         name: schema.user.name,
+        username: schema.user.username,
         email: schema.user.email,
         role: schema.user.role,
         plan: schema.user.plan,
@@ -36,6 +42,7 @@ export class AdminService {
     const [user] = await this.db.select({
       id: schema.user.id,
       name: schema.user.name,
+      username: schema.user.username,
       email: schema.user.email,
       role: schema.user.role,
       plan: schema.user.plan,
@@ -92,6 +99,7 @@ export class AdminService {
     const [updated] = await this.db.update(schema.user).set(updates).where(eq(schema.user.id, id)).returning({
       id: schema.user.id,
       name: schema.user.name,
+      username: schema.user.username,
       email: schema.user.email,
       role: schema.user.role,
       plan: schema.user.plan,
@@ -101,6 +109,104 @@ export class AdminService {
       createdAt: schema.user.createdAt,
     });
     return updated;
+  }
+
+  async updateUsername(id: string, rawUsername: unknown) {
+    const username = normalizeUsername(rawUsername);
+    if (!isValidUsername(username)) {
+      throw new BadRequestException(
+        'O @ deve ter 3 a 20 caracteres: letras minúsculas, números ou _.',
+      );
+    }
+
+    const [existingUser] = await this.db
+      .select({ id: schema.user.id })
+      .from(schema.user)
+      .where(eq(schema.user.id, id));
+    if (!existingUser) {
+      throw new NotFoundException('Usuário não encontrado.');
+    }
+
+    const [duplicate] = await this.db
+      .select({ id: schema.user.id })
+      .from(schema.user)
+      .where(and(eq(schema.user.username, username), ne(schema.user.id, id)))
+      .limit(1);
+    if (duplicate) {
+      throw new ConflictException('Este @ já está em uso.');
+    }
+
+    try {
+      const [updated] = await this.db
+        .update(schema.user)
+        .set({ username, updatedAt: new Date() })
+        .where(eq(schema.user.id, id))
+        .returning({ username: schema.user.username });
+      if (!updated) {
+        throw new NotFoundException('Usuário não encontrado.');
+      }
+      return updated;
+    } catch (error) {
+      if (isUsernameUniqueViolation(error)) {
+        throw new ConflictException('Este @ já está em uso.');
+      }
+      throw error;
+    }
+  }
+
+  async listProjectColumnOptions() {
+    return this.db
+      .select()
+      .from(schema.projectColumnOptions)
+      .orderBy(
+        asc(schema.projectColumnOptions.kind),
+        asc(schema.projectColumnOptions.position),
+        asc(schema.projectColumnOptions.id),
+      );
+  }
+
+  async updateProjectColumnOption(id: string, enabled: unknown) {
+    if (typeof enabled !== 'boolean') {
+      throw new BadRequestException('Informe se a opção deve estar ativa.');
+    }
+
+    return this.db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ kind: schema.projectColumnOptions.kind })
+        .from(schema.projectColumnOptions)
+        .where(eq(schema.projectColumnOptions.id, id))
+        .limit(1);
+      if (!existing) {
+        throw new NotFoundException('Opção de coluna não encontrada.');
+      }
+
+      const options = await tx
+        .select()
+        .from(schema.projectColumnOptions)
+        .where(eq(schema.projectColumnOptions.kind, existing.kind))
+        .orderBy(asc(schema.projectColumnOptions.id))
+        .for('update');
+      const option = options.find((item) => item.id === id);
+      if (!option) {
+        throw new NotFoundException('Opção de coluna não encontrada.');
+      }
+      if (
+        !enabled &&
+        option.enabled &&
+        options.filter((item) => item.enabled).length === 1
+      ) {
+        throw new BadRequestException(
+          'Mantenha ao menos uma opção disponível para este tipo.',
+        );
+      }
+
+      const [updated] = await tx
+        .update(schema.projectColumnOptions)
+        .set({ enabled, updatedAt: new Date() })
+        .where(eq(schema.projectColumnOptions.id, id))
+        .returning();
+      return updated;
+    });
   }
 
   async softDeleteUser(adminId: string, id: string) {

@@ -4,6 +4,7 @@ import {
   timestamp,
   integer,
   index,
+  jsonb,
 } from "drizzle-orm/pg-core"
 import { relations } from "drizzle-orm"
 
@@ -41,6 +42,7 @@ export const tasksRelations = relations(tasks, ({ one, many }) => ({
     references: [projects.id],
   }),
   comments: many(taskComments),
+  activities: many(taskActivities),
 }))
 
 export const taskComments = pgTable("task_comments", {
@@ -55,3 +57,48 @@ export const taskCommentsRelations = relations(taskComments, ({ one }) => ({
   task: one(tasks, { fields: [taskComments.taskId], references: [tasks.id] }),
   author: one(user, { fields: [taskComments.userId], references: [user.id] }),
 }))
+
+export type TaskActivityChange = {
+  field: 'title' | 'description' | 'priority' | 'dueDate' | 'status';
+  oldValue: string | null;
+  newValue: string | null;
+};
+
+export const taskActivities = pgTable(
+  'task_activities',
+  {
+    id: text('id').primaryKey(),
+    taskId: text('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    action: text('action', { enum: ['created', 'updated'] }).notNull(),
+    changes: jsonb('changes')
+      .$type<TaskActivityChange[]>()
+      .notNull()
+      .default([]),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('task_activities_task_created_idx').on(
+      table.taskId,
+      table.createdAt,
+    ),
+  ],
+);
+
+export const taskActivitiesRelations = relations(
+  taskActivities,
+  ({ one }) => ({
+    task: one(tasks, {
+      fields: [taskActivities.taskId],
+      references: [tasks.id],
+    }),
+    author: one(user, {
+      fields: [taskActivities.userId],
+      references: [user.id],
+    }),
+  }),
+);

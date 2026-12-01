@@ -5,6 +5,10 @@ import {
     projectSchema,
 } from "../schemas/project";
 import type { CreateProjectInput, ProjectColumn, ProjectDeletion } from "../schemas/project";
+import {
+    projectColumnOptionsSchema,
+    type ProjectColumnOption,
+} from "../schemas/project-column-options";
 import { API_BASE_PATH } from "./api";
 
 export async function createProject(data: CreateProjectInput) {
@@ -38,13 +42,13 @@ export async function createProject(data: CreateProjectInput) {
 
 export async function createProjectColumn(
     projectId: string,
-    name: string,
+    column: { name: string; iconOptionId: string; colorOptionId: string },
 ): Promise<ProjectColumn> {
     const response = await fetch(`${API_BASE_PATH}/projects/${projectId}/columns`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify(column),
     });
 
     if (!response.ok) {
@@ -65,7 +69,7 @@ export async function createProjectColumn(
 export async function renameProjectColumn(
     projectId: string,
     columnId: string,
-    name: string,
+    column: { name: string; iconOptionId: string; colorOptionId: string },
 ): Promise<ProjectColumn> {
     const response = await fetch(
         `${API_BASE_PATH}/projects/${projectId}/columns/${columnId}`,
@@ -73,7 +77,7 @@ export async function renameProjectColumn(
             method: "PATCH",
             credentials: "include",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name }),
+            body: JSON.stringify(column),
         },
     );
 
@@ -90,6 +94,44 @@ export async function renameProjectColumn(
     }
 
     return projectColumnSchema.parse(await response.json());
+}
+
+export async function deleteProjectColumn(
+    projectId: string,
+    columnId: string,
+): Promise<ProjectColumn[]> {
+    const response = await fetch(
+        `${API_BASE_PATH}/projects/${projectId}/columns/${columnId}`,
+        {
+            method: "DELETE",
+            credentials: "include",
+        },
+    );
+
+    if (!response.ok) {
+        const error: unknown = await response.json();
+        const message =
+            typeof error === "object" &&
+            error !== null &&
+            "message" in error &&
+            typeof error.message === "string"
+                ? error.message
+                : "Não foi possível excluir a coluna";
+        throw new Error(message);
+    }
+
+    return projectColumnSchema.array().parse(await response.json());
+}
+
+export async function getProjectColumnOptions(): Promise<ProjectColumnOption[]> {
+    const response = await fetch(`${API_BASE_PATH}/projects/column-options`, {
+        credentials: "include",
+        cache: "no-store",
+    });
+    if (!response.ok) {
+        throw new Error("Não foi possível carregar as opções das colunas.");
+    }
+    return projectColumnOptionsSchema.parse(await response.json());
 }
 
 export async function reorderProjectColumns(

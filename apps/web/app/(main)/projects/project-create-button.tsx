@@ -15,11 +15,11 @@ export default function ProjectCreateButton({ disabled = false }: { disabled?: b
 
     async function handleSubmit(data: ProjectFormData) {
         try {
-            await createProject(data)
+            const project = await createProject(data)
             window.dispatchEvent(new Event("propeller:projects-changed"))
             toast.success("Projeto criado com sucesso!")
             setIsOpen(false)
-            router.push("/projects")
+            router.push(`/projects/${project.id}`)
         } catch (error) {
             toast.error(error instanceof Error ? error.message : "Não foi possível criar o projeto")
         }

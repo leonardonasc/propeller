@@ -19,6 +19,14 @@ import { ReorderProjectColumnsDto } from './dto/reorder-project-columns.dto.js';
 import { UpdateProjectDto } from './dto/update-project.dto.js';
 import { ReorderProjectsDto } from './dto/reorder-projects.dto.js';
 import {
+  CreateProjectLabelDto,
+  UpdateProjectLabelDto,
+} from './dto/project-label.dto.js';
+import {
+  InviteProjectMemberDto,
+  RespondProjectInvitationDto,
+} from './dto/project-member.dto.js';
+import {
   BulkProjectArchiveDto,
   BulkProjectIdsDto,
   RestoreProjectsDto,
@@ -57,6 +65,42 @@ export class ProjectsController {
     return this.projectsService.countActive(session.user.id);
   }
 
+  @Get('column-options')
+  @ApiOperation({
+    summary: 'Listar opções globais de ícones e cores das colunas',
+  })
+  findColumnOptions() {
+    return this.projectsService.findColumnOptions();
+  }
+
+  @Get('invitations/:invitationId')
+  @ApiOperation({ summary: 'Obter os dados de um convite recebido' })
+  @ApiResponse({ status: 404, description: 'Convite não encontrado para esta conta.' })
+  findInvitation(
+    @Session() session: UserSession,
+    @Param('invitationId') invitationId: string,
+  ) {
+    return this.projectsService.findInvitation(
+      session.user.id,
+      invitationId,
+    );
+  }
+
+  @Post('invitations/:invitationId/respond')
+  @ApiOperation({ summary: 'Aceitar ou recusar um convite de projeto' })
+  @ApiResponse({ status: 409, description: 'O convite já foi respondido ou não está mais disponível.' })
+  respondInvitation(
+    @Session() session: UserSession,
+    @Param('invitationId') invitationId: string,
+    @Body() dto: RespondProjectInvitationDto | undefined,
+  ) {
+    return this.projectsService.respondInvitation(
+      session.user.id,
+      invitationId,
+      dto?.response,
+    );
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Obter projeto e tarefas por ID' })
   @ApiResponse({ status: 404, description: 'Projeto não encontrado.' })
@@ -65,6 +109,72 @@ export class ProjectsController {
     @Param('id') id: string,
   ) {
     return this.projectsService.findOne(session.user.id, id);
+  }
+
+  @Get(':id/members')
+  @ApiOperation({ summary: 'Listar proprietário, membros e convites pendentes do projeto' })
+  listMembers(@Session() session: UserSession, @Param('id') id: string) {
+    return this.projectsService.listMembers(session.user.id, id);
+  }
+
+  @Post(':id/invitations')
+  @ApiOperation({ summary: 'Convidar uma conta existente para o projeto' })
+  @ApiResponse({ status: 404, description: 'Conta não encontrada.' })
+  @ApiResponse({ status: 409, description: 'O usuário já é membro ou possui convite pendente.' })
+  inviteMember(
+    @Session() session: UserSession,
+    @Param('id') id: string,
+    @Body() dto: InviteProjectMemberDto | undefined,
+  ) {
+    return this.projectsService.inviteMember(session.user.id, id, dto?.email);
+  }
+
+  @Delete(':id/members/:memberId')
+  @ApiOperation({ summary: 'Remover um membro do projeto' })
+  @ApiResponse({ status: 404, description: 'Projeto ou membro não encontrado.' })
+  removeMember(
+    @Session() session: UserSession,
+    @Param('id') id: string,
+    @Param('memberId') memberId: string,
+  ) {
+    return this.projectsService.removeMember(session.user.id, id, memberId);
+  }
+
+  @Get(':id/labels')
+  @ApiOperation({ summary: 'Listar etiquetas do projeto' })
+  findLabels(@Session() session: UserSession, @Param('id') id: string) {
+    return this.projectsService.findLabels(session.user.id, id);
+  }
+
+  @Post(':id/labels')
+  @ApiOperation({ summary: 'Criar etiqueta no projeto' })
+  createLabel(
+    @Session() session: UserSession,
+    @Param('id') id: string,
+    @Body() dto: CreateProjectLabelDto,
+  ) {
+    return this.projectsService.createLabel(session.user.id, id, dto);
+  }
+
+  @Patch(':id/labels/:labelId')
+  @ApiOperation({ summary: 'Atualizar etiqueta do projeto' })
+  updateLabel(
+    @Session() session: UserSession,
+    @Param('id') id: string,
+    @Param('labelId') labelId: string,
+    @Body() dto: UpdateProjectLabelDto,
+  ) {
+    return this.projectsService.updateLabel(session.user.id, id, labelId, dto);
+  }
+
+  @Delete(':id/labels/:labelId')
+  @ApiOperation({ summary: 'Excluir etiqueta do projeto' })
+  deleteLabel(
+    @Session() session: UserSession,
+    @Param('id') id: string,
+    @Param('labelId') labelId: string,
+  ) {
+    return this.projectsService.deleteLabel(session.user.id, id, labelId);
   }
 
   @Patch('order')
@@ -158,6 +268,22 @@ export class ProjectsController {
       id,
       columnId,
       dto,
+    );
+  }
+
+  @Delete(':id/columns/:columnId')
+  @ApiOperation({ summary: 'Excluir coluna personalizada vazia do projeto' })
+  @ApiResponse({ status: 404, description: 'Projeto ou coluna não encontrado.' })
+  @ApiResponse({ status: 409, description: 'A coluna ainda possui tarefas.' })
+  deleteColumn(
+    @Session() session: UserSession,
+    @Param('id') id: string,
+    @Param('columnId') columnId: string,
+  ) {
+    return this.projectsService.deleteColumn(
+      session.user.id,
+      id,
+      columnId,
     );
   }
 

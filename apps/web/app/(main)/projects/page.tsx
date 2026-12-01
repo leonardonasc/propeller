@@ -12,18 +12,18 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const view = params.view === "all" ? "all" : params.archived === "true" ? "archived" : "active";
   const archived = view === "archived";
   const projectsRequest = view === "all"
-    ? Promise.all([getProjects(), getProjects(true)]).then(([active, archivedProjects]) => ({
+    ? Promise.all([getProjects(), getProjects(true), getActiveProjectCount()]).then(([active, archivedProjects, activeProjectCount]) => ({
         projects: [...active, ...archivedProjects],
-        activeProjectCount: active.length,
+        activeProjectCount,
       }))
     : archived
       ? Promise.all([getProjects(true), getActiveProjectCount()]).then(([projects, activeProjectCount]) => ({
           projects,
           activeProjectCount,
         }))
-      : getProjects().then((projects) => ({
+      : Promise.all([getProjects(), getActiveProjectCount()]).then(([projects, activeProjectCount]) => ({
           projects,
-          activeProjectCount: projects.length,
+          activeProjectCount,
         }));
   const [projectData, user] = await Promise.all([projectsRequest, getUser()]);
   const { projects, activeProjectCount } = projectData;

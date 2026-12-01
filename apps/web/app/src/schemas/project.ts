@@ -22,6 +22,8 @@ export const projectColumnSchema = z.object({
   name: z.string(),
   position: z.number(),
   isCustom: z.boolean(),
+  iconOptionId: z.string().optional(),
+  colorOptionId: z.string().optional(),
 });
 
 export const updateProjectSchema = createProjectSchema.partial();
@@ -29,6 +31,8 @@ export const updateProjectSchema = createProjectSchema.partial();
 export const projectSchema = z.object({
   id: z.string(),
   userId: z.string(),
+  accessRole: z.enum(['owner', 'member']).default('owner'),
+  ownerPlan: z.enum(['free', 'premium']).default('free'),
   name: z.string(),
   description: z.string().nullable(),
   columns: z.array(projectColumnSchema),

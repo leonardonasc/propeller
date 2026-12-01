@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class ProjectColumnDto {
   @ApiProperty({ example: 'Em revisão', maxLength: 40 })
@@ -7,4 +7,16 @@ export class ProjectColumnDto {
   @IsNotEmpty()
   @MaxLength(40)
   name: string;
+
+  @ApiPropertyOptional({ example: 'icon-clock' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  iconOptionId?: string;
+
+  @ApiPropertyOptional({ example: 'color-blue' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  colorOptionId?: string;
 }

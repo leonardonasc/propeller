@@ -1,25 +1,59 @@
 import { ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { IsDateString, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsDateString,
+  IsIn,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 import { CreateTaskDto } from './create-task.dto.js';
 
 export class UpdateTaskDto extends PartialType(CreateTaskDto) {
   @ApiPropertyOptional({ example: 'Revisar o checkout' })
-  @IsOptional() @IsString() @IsNotEmpty()
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
   title?: string;
 
-  @ApiPropertyOptional({ example: 'Detalhes atualizados da tarefa.', nullable: true })
-  @IsOptional() @IsString()
+  @ApiPropertyOptional({
+    example: 'Detalhes atualizados da tarefa.',
+    nullable: true,
+    maxLength: 10000,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(10000)
   description?: string | null;
 
   @ApiPropertyOptional({ example: 'todo' })
-  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(100)
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
   status?: string;
 
   @ApiPropertyOptional({ enum: ['low', 'medium', 'high'] })
-  @IsOptional() @IsIn(['low', 'medium', 'high'])
+  @IsOptional()
+  @IsIn(['low', 'medium', 'high'])
   priority?: 'low' | 'medium' | 'high';
 
-  @ApiPropertyOptional({ type: String, format: 'date-time', nullable: true, example: '2026-10-25T18:00:00.000Z' })
-  @IsOptional() @IsDateString()
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    example: '2026-10-25T18:00:00.000Z',
+  })
+  @IsOptional()
+  @IsDateString()
   dueDate?: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    description: 'Versão esperada da tarefa ao atualizar sua descrição.',
+  })
+  @IsOptional()
+  @IsDateString()
+  expectedUpdatedAt?: string;
 }

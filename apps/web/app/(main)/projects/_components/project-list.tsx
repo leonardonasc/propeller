@@ -140,15 +140,19 @@ export function ProjectList({
     (currentPage - 1) * pageSize,
     currentPage * pageSize,
   );
+  const ownedVisibleProjects = visibleProjects.filter(
+    (project) => project.accessRole === "owner",
+  );
   const allVisibleSelected =
-    visibleProjects.length > 0 &&
-    visibleProjects.every((project) => selectedIds.has(project.id));
+    ownedVisibleProjects.length > 0 &&
+    ownedVisibleProjects.every((project) => selectedIds.has(project.id));
   const selectedActiveIds = projects
-    .filter((project) => selectedIds.has(project.id) && !project.archivedAt)
+    .filter((project) => project.accessRole === "owner" && selectedIds.has(project.id) && !project.archivedAt)
     .map((project) => project.id);
   const selectedArchivedIds = projects
-    .filter((project) => selectedIds.has(project.id) && project.archivedAt)
+    .filter((project) => project.accessRole === "owner" && selectedIds.has(project.id) && project.archivedAt)
     .map((project) => project.id);
+  const ownedProjectCount = projects.filter((project) => project.accessRole === "owner").length;
 
   function toggleSelection(projectId: string) {
     setSelectedIds((current) => {
@@ -163,6 +167,7 @@ export function ProjectList({
     setSelectedIds((current) => {
       const next = new Set(current);
       for (const project of visibleProjects) {
+        if (project.accessRole !== "owner") continue;
         if (allVisibleSelected) next.delete(project.id);
         else next.add(project.id);
       }
@@ -200,7 +205,7 @@ export function ProjectList({
 
   function requestDeleteSelectedProjects() {
     const ids = [...selectedIds].filter((id) =>
-      projects.some((project) => project.id === id),
+      projects.some((project) => project.id === id && project.accessRole === "owner"),
     );
     if (ids.length > 0) setPendingDeleteIds(ids);
   }
@@ -249,7 +254,7 @@ export function ProjectList({
         </label>
 
         <div className="relative" ref={sortMenuRef}>
-          <button
+          {ownedProjectCount > 0 && <button
             type="button"
             onClick={() => setSortMenuOpen((open) => !open)}
             aria-label="Organizar projetos"
@@ -259,7 +264,7 @@ export function ProjectList({
             className="inline-flex size-10 items-center justify-center rounded-lg border border-input bg-card text-muted-foreground shadow-sm transition hover:border-primary/50 hover:text-foreground"
           >
             <ListFilter size={17} aria-hidden="true" />
-          </button>
+          </button>}
           {sortMenuOpen && (
             <div
               id="project-sort-options"
@@ -306,6 +311,7 @@ export function ProjectList({
             <button
               type="button"
               onClick={toggleVisibleSelection}
+              disabled={ownedVisibleProjects.length === 0}
               className={actionButtonClass}
             >
               {allVisibleSelected ? "Desmarcar página" : "Selecionar página"}
@@ -363,10 +369,11 @@ export function ProjectList({
                 id={project.id}
                 name={project.name}
                 description={project.description}
+                accessRole={project.accessRole}
                 isPinned={project.isPinned}
                 archived={Boolean(project.archivedAt)}
                 selection={
-                  selectionMode
+                  selectionMode && project.accessRole === "owner"
                     ? {
                         selected: selectedIds.has(project.id),
                         onToggle: () => toggleSelection(project.id),

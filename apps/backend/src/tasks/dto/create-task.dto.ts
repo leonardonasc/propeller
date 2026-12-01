@@ -1,4 +1,3 @@
-
 import {
   IsDateString,
   IsIn,
@@ -22,9 +21,11 @@ export class CreateTaskDto {
     description: 'Descrição da tarefa',
     example: 'Criar login com e-mail e senha',
     nullable: true,
+    maxLength: 10000,
   })
   @IsOptional()
   @IsString()
+  @MaxLength(10000)
   description?: string | null;
 
   @ApiPropertyOptional({

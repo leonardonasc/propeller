@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Project } from "../../../../src/schemas/project";
@@ -22,12 +22,17 @@ import {
     CircleCheck,
     Clock3,
     FolderKanban,
+    Filter,
     GripVertical,
     LoaderCircle,
+    MoreHorizontal,
     Plus,
-    Pencil,
     RefreshCw,
     Settings,
+    Tag,
+    Users,
+    X,
+    type LucideIcon,
 } from "lucide-react";
 import TaskCard from "./task-card";
 import TaskModal, { type TaskFormData } from "./task-model";
@@ -53,16 +58,29 @@ import ProjectModal, { ProjectFormData } from "./project-modal";
 import {
     createProject,
     createProjectColumn,
+    deleteProjectColumn,
     deleteProject,
+    getProjectColumnOptions,
     reorderProjectColumns,
     renameProjectColumn,
     updateProject,
 } from "../../../../src/services/projects-client";
 import { showProjectDeletionToast } from "../../_components/project-deletion-toast";
 import { PageHeader } from "../../../_components/page-header";
+import ProjectLabelsModal from "./project-labels-modal";
+import ProjectMembersModal from "./project-members-modal";
+import ProjectLabelBadge from "./project-label-badge";
+import type { ProjectLabel } from "../../../../src/schemas/project-labels";
+import {
+    getProjectLabels,
+    projectLabelsQueryKey,
+} from "../../../../src/services/project-labels";
+import { getProjectColumnIcon } from "../../../../src/utils/project-column-options";
+import { filterTasksByLabelIds } from "../../../../src/utils/filter-tasks-by-labels";
 
 type TaskStatus = Task["status"];
 const COLUMN_DND_ID_PREFIX = "column:";
+const EMPTY_PROJECT_LABELS: ProjectLabel[] = [];
 
 function getColumnIdFromDndId(id: string) {
     return id.startsWith(COLUMN_DND_ID_PREFIX)
@@ -84,7 +102,7 @@ const projectCollisionDetection = (args: Parameters<typeof closestCorners>[0]) =
 };
 
 type ColumnView = Project["columns"][number] & {
-    icon: typeof Circle;
+    icon: LucideIcon;
     color: string;
 };
 interface ProjectWorkspaceProps {
@@ -93,9 +111,9 @@ interface ProjectWorkspaceProps {
 }
 
 const columnStyles: Record<string, Pick<ColumnView, "icon" | "color">> = {
-    todo: { icon: Circle, color: "text-muted-foreground" },
-    in_progress: { icon: Clock3, color: "text-primary" },
-    completed: { icon: CircleCheck, color: "text-success" },
+    todo: { icon: Circle, color: "#94a3b8" },
+    in_progress: { icon: Clock3, color: "#3b82f6" },
+    completed: { icon: CircleCheck, color: "#22c55e" },
 };
 
 interface TaskColumnProps {
@@ -108,6 +126,292 @@ interface TaskColumnProps {
     canMoveRight: boolean;
     onMoveLeft: () => void;
     onMoveRight: () => void;
+}
+
+type ColumnEditFocus = "name" | "icon" | "color";
+
+interface ColumnActionsMenuProps {
+    columnId: string;
+    columnName: string;
+    canDelete: boolean;
+    onEdit: (focus: ColumnEditFocus) => void;
+    onDelete: () => void;
+}
+
+function ColumnActionsMenu({
+    columnId,
+    columnName,
+    canDelete,
+    onEdit,
+    onDelete,
+}: ColumnActionsMenuProps) {
+    const [isOpen, setIsOpen] = useState(false);
+    const menuRef = useRef<HTMLDivElement>(null);
+    const triggerRef = useRef<HTMLButtonElement>(null);
+
+    useEffect(() => {
+        if (!isOpen) return;
+
+        function handlePointerDown(event: PointerEvent) {
+            if (
+                event.target instanceof Node &&
+                !menuRef.current?.contains(event.target)
+            ) {
+                setIsOpen(false);
+            }
+        }
+
+        function handleKeyDown(event: KeyboardEvent) {
+            if (event.key === "Escape") {
+                setIsOpen(false);
+                triggerRef.current?.focus();
+            }
+        }
+
+        document.addEventListener("pointerdown", handlePointerDown);
+        document.addEventListener("keydown", handleKeyDown);
+        return () => {
+            document.removeEventListener("pointerdown", handlePointerDown);
+            document.removeEventListener("keydown", handleKeyDown);
+        };
+    }, [isOpen]);
+
+    function selectAction(action: () => void) {
+        setIsOpen(false);
+        action();
+    }
+
+    return (
+        <div ref={menuRef} className="relative">
+            <button
+                ref={triggerRef}
+                type="button"
+                aria-label={`Ações da coluna ${columnName}`}
+                aria-expanded={isOpen}
+                aria-controls={`column-actions-${columnId}`}
+                onClick={() => setIsOpen((open) => !open)}
+                className="rounded-lg border border-border p-1.5 text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+                <MoreHorizontal size={15} aria-hidden="true" />
+            </button>
+            {isOpen && (
+                <div
+                    id={`column-actions-${columnId}`}
+                    className="absolute right-0 top-full z-[80] mt-1 min-w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl"
+                >
+                    <button
+                        type="button"
+                        onClick={() => selectAction(() => onEdit("name"))}
+                        className="block w-full rounded-md px-3 py-2 text-left text-sm transition hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
+                    >
+                        Editar nome
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => selectAction(() => onEdit("icon"))}
+                        className="block w-full rounded-md px-3 py-2 text-left text-sm transition hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
+                    >
+                        Alterar ícone
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => selectAction(() => onEdit("color"))}
+                        className="block w-full rounded-md px-3 py-2 text-left text-sm transition hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
+                    >
+                        Alterar cor do ícone
+                    </button>
+                    {canDelete && (
+                        <>
+                            <div className="my-1 border-t border-border" />
+                            <button
+                                type="button"
+                                onClick={() => selectAction(onDelete)}
+                                className="block w-full rounded-md px-3 py-2 text-left text-sm text-danger transition hover:bg-danger/10 focus-visible:bg-danger/10 focus-visible:outline-none"
+                            >
+                                Excluir coluna
+                            </button>
+                        </>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}
+
+interface ProjectLabelFilterProps {
+    projectId: string;
+    labels: ProjectLabel[];
+    selectedLabelIds: string[];
+    isLoading: boolean;
+    isError: boolean;
+    onToggleLabel: (labelId: string) => void;
+    onClear: () => void;
+    onRetry: () => void;
+}
+
+function ProjectLabelFilter({
+    projectId,
+    labels,
+    selectedLabelIds,
+    isLoading,
+    isError,
+    onToggleLabel,
+    onClear,
+    onRetry,
+}: ProjectLabelFilterProps) {
+    const [isOpen, setIsOpen] = useState(false);
+    const containerRef = useRef<HTMLDivElement>(null);
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    const selectedIds = useMemo(
+        () => new Set(selectedLabelIds),
+        [selectedLabelIds],
+    );
+    const selectedLabels = labels.filter((label) => selectedIds.has(label.id));
+    const menuId = `project-label-filter-${projectId}`;
+
+    useEffect(() => {
+        if (!isOpen) return;
+
+        function handlePointerDown(event: PointerEvent) {
+            if (
+                event.target instanceof Node &&
+                !containerRef.current?.contains(event.target)
+            ) {
+                setIsOpen(false);
+            }
+        }
+
+        function handleKeyDown(event: KeyboardEvent) {
+            if (event.key === "Escape") {
+                setIsOpen(false);
+                triggerRef.current?.focus();
+            }
+        }
+
+        document.addEventListener("pointerdown", handlePointerDown);
+        document.addEventListener("keydown", handleKeyDown);
+        return () => {
+            document.removeEventListener("pointerdown", handlePointerDown);
+            document.removeEventListener("keydown", handleKeyDown);
+        };
+    }, [isOpen]);
+
+    return (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div ref={containerRef} className="relative">
+                <button
+                    ref={triggerRef}
+                    type="button"
+                    aria-label={`Filtrar por etiquetas${selectedLabelIds.length ? `, ${selectedLabelIds.length} selecionadas` : ""}`}
+                    aria-expanded={isOpen}
+                    aria-controls={menuId}
+                    aria-pressed={selectedLabelIds.length > 0}
+                    onClick={() => setIsOpen((open) => !open)}
+                    className={`inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-medium shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                        selectedLabelIds.length
+                            ? "border-primary/50 bg-primary/10 text-foreground"
+                            : "border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    }`}
+                >
+                    <Filter size={15} aria-hidden="true" />
+                    <span>Etiquetas</span>
+                    {selectedLabelIds.length > 0 && (
+                        <span className="grid min-w-5 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold leading-5 text-primary-foreground">
+                            {selectedLabelIds.length}
+                        </span>
+                    )}
+                </button>
+                {isOpen && (
+                    <div
+                        id={menuId}
+                        role="dialog"
+                        aria-label="Filtrar tarefas por etiquetas"
+                        className="absolute right-0 top-full z-[70] mt-2 w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl"
+                    >
+                        <div className="border-b border-border px-3.5 py-3">
+                            <p className="text-sm font-semibold">Etiquetas do projeto</p>
+                            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                                Com várias seleções, serão exibidas tarefas com qualquer uma delas (OU).
+                            </p>
+                        </div>
+                        {isLoading ? (
+                            <p role="status" className="px-3.5 py-4 text-sm text-muted-foreground">
+                                Carregando etiquetas...
+                            </p>
+                        ) : isError && labels.length === 0 ? (
+                            <div className="space-y-2 px-3.5 py-4">
+                                <p role="alert" className="text-sm text-danger">
+                                    Não foi possível carregar as etiquetas.
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={onRetry}
+                                    className="text-xs font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                >
+                                    Tentar novamente
+                                </button>
+                            </div>
+                        ) : labels.length > 0 ? (
+                            <fieldset className="max-h-64 overflow-y-auto p-2">
+                                <legend className="sr-only">
+                                    Selecione uma ou mais etiquetas
+                                </legend>
+                                {labels.map((label) => (
+                                    <label
+                                        key={label.id}
+                                        className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition hover:bg-secondary"
+                                    >
+                                        <input
+                                            type="checkbox"
+                                            checked={selectedIds.has(label.id)}
+                                            onChange={() => onToggleLabel(label.id)}
+                                            className="size-4 shrink-0 accent-primary"
+                                        />
+                                        <span
+                                            aria-hidden="true"
+                                            className="size-3 shrink-0 rounded-sm border border-black/10"
+                                            style={{ backgroundColor: label.color }}
+                                        />
+                                        <span className="min-w-0 truncate">{label.name}</span>
+                                    </label>
+                                ))}
+                            </fieldset>
+                        ) : (
+                            <p className="px-3.5 py-4 text-sm text-muted-foreground">
+                                Este projeto ainda não possui etiquetas.
+                            </p>
+                        )}
+                    </div>
+                )}
+            </div>
+            {selectedLabels.map((label) => (
+                <span
+                    key={label.id}
+                    className="inline-flex max-w-48 items-center gap-1 rounded-md border border-border bg-card py-1 pl-1"
+                >
+                    <ProjectLabelBadge label={label} />
+                    <button
+                        type="button"
+                        onClick={() => onToggleLabel(label.id)}
+                        aria-label={`Remover filtro da etiqueta ${label.name}`}
+                        title={`Remover ${label.name}`}
+                        className="rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                        <X size={13} aria-hidden="true" />
+                    </button>
+                </span>
+            ))}
+            {selectedLabelIds.length > 0 && (
+                <button
+                    type="button"
+                    onClick={onClear}
+                    className="inline-flex h-8 items-center rounded-md px-2 text-xs font-medium text-muted-foreground underline-offset-2 transition hover:bg-secondary hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                    Limpar filtros
+                </button>
+            )}
+        </div>
+    );
 }
 
 function TaskColumn({
@@ -198,25 +502,67 @@ export default function ProjectWorkspace({
     const router = useRouter();
     const queryClient = useQueryClient();
     const [currentProject, setCurrentProject] = useState(project);
+    const isOwner = currentProject.accessRole === "owner";
+    const columnOptionsQuery = useQuery({
+        queryKey: ["project-column-options"],
+        queryFn: getProjectColumnOptions,
+        staleTime: 5 * 60 * 1000,
+    });
+    const columnOptions = columnOptionsQuery.data ?? [];
+    const selectableIconOptions = columnOptions.filter(
+        (option) => option.kind === "icon" && option.enabled,
+    );
+    const selectableColorOptions = columnOptions.filter(
+        (option) => option.kind === "color" && option.enabled,
+    );
     const [taskView, setTaskView] = useState<"board" | "completed">("board");
+    const [selectedLabelIds, setSelectedLabelIds] = useState<string[]>([]);
     const columns = useMemo(
         () =>
             [...currentProject.columns]
                 .sort((a, b) => a.position - b.position)
-                .map((column) => ({
-                    ...column,
-                    ...(columnStyles[column.id] ?? {
+                .map((column) => {
+                    const options = columnOptionsQuery.data ?? [];
+                    const iconOption = options.find(
+                        (option) => option.id === column.iconOptionId,
+                    );
+                    const colorOption = options.find(
+                        (option) => option.id === column.colorOptionId,
+                    );
+                    const fallback = columnStyles[column.id] ?? {
                         icon: Circle,
-                        color: "text-muted-foreground",
-                    }),
-                })),
-        [currentProject.columns],
+                        color: "#94a3b8",
+                    };
+                    return {
+                        ...column,
+                        icon: iconOption
+                            ? getProjectColumnIcon(iconOption.value)
+                            : fallback.icon,
+                        color: colorOption?.value ?? fallback.color,
+                    };
+                }),
+        [currentProject.columns, columnOptionsQuery.data],
     );
     const taskQuery = useQuery({
         queryKey: taskQueryKey(project.id),
         queryFn: () => getTasks(project.id),
         initialData: project.tasks,
     });
+    const projectLabelsQuery = useQuery({
+        queryKey: projectLabelsQueryKey(project.id),
+        queryFn: () => getProjectLabels(project.id),
+    });
+    const projectLabels = projectLabelsQuery.data ?? EMPTY_PROJECT_LABELS;
+    const availableLabelIds = useMemo(
+        () => new Set(projectLabels.map((label) => label.id)),
+        [projectLabels],
+    );
+    useEffect(() => {
+        setSelectedLabelIds((current) => {
+            const next = current.filter((id) => availableLabelIds.has(id));
+            return next.length === current.length ? current : next;
+        });
+    }, [availableLabelIds]);
     const tasks = taskQuery.data ?? [];
     function setTasks(updater: Task[] | ((previous: Task[]) => Task[])) {
         queryClient.setQueryData<Task[]>(taskQueryKey(project.id), (current) => {
@@ -226,6 +572,8 @@ export default function ProjectWorkspace({
     }
 
     const [activeModal, setActiveModal] = useState<"task" | "project" | null>(null);
+    const [isLabelsModalOpen, setIsLabelsModalOpen] = useState(false);
+    const [isMembersModalOpen, setIsMembersModalOpen] = useState(false);
     const [selectedProject, setSelectedProject] = useState<Project | null>(null);
     const [selectedTask, setSelectedTask] = useState<Task | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -235,8 +583,16 @@ export default function ProjectWorkspace({
     const [columnToCompleteAll, setColumnToCompleteAll] = useState<string | null>(null);
     const [isCompletingAll, setIsCompletingAll] = useState(false);
     const [isReorderingColumns, setIsReorderingColumns] = useState(false);
-    const [columnEditor, setColumnEditor] = useState<{ id: string | null; name: string } | null>(null);
+    const [columnEditor, setColumnEditor] = useState<{
+        id: string | null;
+        name: string;
+        iconOptionId: string;
+        colorOptionId: string;
+        focus: ColumnEditFocus;
+    } | null>(null);
     const [isSavingColumn, setIsSavingColumn] = useState(false);
+    const [columnToDelete, setColumnToDelete] = useState<ColumnView | null>(null);
+    const [isDeletingColumn, setIsDeletingColumn] = useState(false);
     const freeColumnLimitReached =
         !isPremium &&
         currentProject.columns.filter((column) => column.isCustom).length >= 1;
@@ -265,11 +621,40 @@ export default function ProjectWorkspace({
 
         return grouped;
     }, [columns, tasks]);
-    const completedTaskCount = tasksByStatus.completed?.length ?? 0;
+    const filteredTasksByStatus = useMemo(() => {
+        const filtered: Record<string, Task[]> = {};
+        for (const column of columns) {
+            filtered[column.id] = filterTasksByLabelIds(
+                tasksByStatus[column.id] ?? [],
+                selectedLabelIds,
+            );
+        }
+        return filtered;
+    }, [columns, selectedLabelIds, tasksByStatus]);
+    const visibleTaskCount = useMemo(
+        () =>
+            Object.values(filteredTasksByStatus).reduce(
+                (total, columnTasks) => total + columnTasks.length,
+                0,
+            ),
+        [filteredTasksByStatus],
+    );
+    const completedTaskCount = filteredTasksByStatus.completed?.length ?? 0;
     const completingColumn = columns.find((column) => column.id === columnToCompleteAll);
     const completingTaskCount = columnToCompleteAll
         ? tasksByStatus[columnToCompleteAll]?.length ?? 0
         : 0;
+    const deletingColumnTaskCount = columnToDelete
+        ? tasksByStatus[columnToDelete.id]?.length ?? 0
+        : 0;
+
+    function toggleSelectedLabel(labelId: string) {
+        setSelectedLabelIds((current) =>
+            current.includes(labelId)
+                ? current.filter((id) => id !== labelId)
+                : [...current, labelId],
+        );
+    }
 
     async function changeTaskStatus(task: Task, status: TaskStatus) {
         const previousTasks = tasks;
@@ -401,6 +786,16 @@ export default function ProjectWorkspace({
         setSelectedTask(null);
     }
 
+    function editColumn(column: ColumnView, focus: ColumnEditFocus) {
+        setColumnEditor({
+            id: column.id,
+            name: column.name,
+            iconOptionId: column.iconOptionId ?? selectableIconOptions[0]?.id ?? "",
+            colorOptionId: column.colorOptionId ?? selectableColorOptions[0]?.id ?? "",
+            focus,
+        });
+    }
+
     async function saveColumn(event: React.FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (!columnEditor) return;
@@ -408,12 +803,21 @@ export default function ProjectWorkspace({
         const formData = new FormData(event.currentTarget);
         const name = String(formData.get("name") ?? "").trim();
         if (!name) return;
+        if (!columnEditor.iconOptionId || !columnEditor.colorOptionId) {
+            toast.error("Selecione um ícone e uma cor para a coluna.");
+            return;
+        }
 
         setIsSavingColumn(true);
         try {
+            const columnInput = {
+                name,
+                iconOptionId: columnEditor.iconOptionId,
+                colorOptionId: columnEditor.colorOptionId,
+            };
             const column = columnEditor.id
-                ? await renameProjectColumn(project.id, columnEditor.id, name)
-                : await createProjectColumn(project.id, name);
+                ? await renameProjectColumn(project.id, columnEditor.id, columnInput)
+                : await createProjectColumn(project.id, columnInput);
 
             setCurrentProject((current) => ({
                 ...current,
@@ -430,6 +834,27 @@ export default function ProjectWorkspace({
             toast.error(error instanceof Error ? error.message : "Não foi possível salvar a coluna.");
         } finally {
             setIsSavingColumn(false);
+        }
+    }
+
+    async function confirmDeleteColumn() {
+        if (!columnToDelete || isDeletingColumn) return;
+        setIsDeletingColumn(true);
+
+        try {
+            const columns = await deleteProjectColumn(project.id, columnToDelete.id);
+            setCurrentProject((current) => ({ ...current, columns }));
+            if (activeMobileColumn === columnToDelete.id) {
+                setActiveMobileColumn(
+                    columns.find((column) => column.id !== "completed")?.id ?? "todo",
+                );
+            }
+            setColumnToDelete(null);
+            toast.success("Coluna excluída.");
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Não foi possível excluir a coluna.");
+        } finally {
+            setIsDeletingColumn(false);
         }
     }
 
@@ -691,6 +1116,7 @@ export default function ProjectWorkspace({
                 setCurrentProject(newProject);
                 window.dispatchEvent(new Event("propeller:projects-changed"));
                 toast.success("Projeto criado com sucesso!");
+                router.push(`/projects/${newProject.id}`);
             }
             setError(null);
             closeModal();
@@ -749,10 +1175,16 @@ export default function ProjectWorkspace({
         }
     }
 
-    async function handleSubmitTask(data: TaskFormData) {
+    async function handleSubmitTask(data: TaskFormData): Promise<boolean> {
+        const { description, ...taskData } = data;
+        const descriptionChanged =
+            !selectedTask ||
+            description !== (selectedTask.description ?? "");
         const normalizedData = {
-            ...data,
-            description: data.description.trim() || null,
+            ...taskData,
+            ...(descriptionChanged
+                ? { description: description.trim() || null }
+                : {}),
         };
         try {
             if (selectedTask) {
@@ -782,10 +1214,35 @@ export default function ProjectWorkspace({
             }
             setError(null);
             closeModal();
+            return true;
         } catch {
             setError("Não foi possível salvar a tarefa. Tente novamente.");
             toast.error("Não foi possível salvar a tarefa. Tente novamente.");
+            return false;
         }
+    }
+
+    function handleTaskUpdated(updatedTask: Task) {
+        setTasks((items) =>
+            items.map((item) => item.id === updatedTask.id ? updatedTask : item),
+        );
+        setSelectedTask(updatedTask);
+        void queryClient.invalidateQueries({
+            queryKey: taskQueryKey(project.id),
+        });
+    }
+
+    function handleProjectLabelsChanged(updatedLabels: ProjectLabel[]) {
+        queryClient.setQueryData(projectLabelsQueryKey(project.id), updatedLabels);
+        const labelsById = new Map(updatedLabels.map((label) => [label.id, label]));
+        const updateTaskLabels = (task: Task): Task => ({
+            ...task,
+            labels: task.labels
+                .map((label) => labelsById.get(label.id))
+                .filter((label): label is ProjectLabel => label !== undefined),
+        });
+        setTasks((items) => items.map(updateTaskLabels));
+        setSelectedTask((current) => current ? updateTaskLabels(current) : current);
     }
 
     async function handleDelete() {
@@ -797,21 +1254,41 @@ export default function ProjectWorkspace({
     return (
         <div className="min-h-0 space-y-6 text-foreground">
             <PageHeader
-                eyebrow="Projeto"
+                eyebrow={isOwner ? "Projeto" : "Projeto compartilhado"}
                 icon={FolderKanban}
                 title={currentProject.name}
                 description={currentProject.description || "Organize as tarefas deste projeto."}
                 className="shrink-0"
                 actions={(
                     <>
-                        <button
+                        {isOwner && <button
+                            type="button"
+                            onClick={() => setIsLabelsModalOpen(true)}
+                            aria-label="Gerenciar etiquetas do projeto"
+                            title="Etiquetas do projeto"
+                            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium text-foreground shadow-sm transition hover:border-primary/50 hover:bg-secondary"
+                        >
+                            <Tag size={16} />
+                            <span className="hidden sm:inline">Etiquetas</span>
+                        </button>}
+                        {isOwner && <button
+                            type="button"
+                            onClick={() => setIsMembersModalOpen(true)}
+                            aria-label="Gerenciar membros do projeto"
+                            title="Membros do projeto"
+                            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium text-foreground shadow-sm transition hover:border-primary/50 hover:bg-secondary"
+                        >
+                            <Users size={16} />
+                            <span className="hidden sm:inline">Membros</span>
+                        </button>}
+                        {isOwner && <button
                             type="button"
                             onClick={() => openEditProjectModal(currentProject)}
                             aria-label="Editar projeto"
                             className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium text-foreground shadow-sm transition hover:border-primary/50 hover:bg-secondary"
                         >
                             <Settings size={16} />
-                        </button>
+                        </button>}
                         <button
                             type="button"
                             onClick={openCreateModal}
@@ -829,7 +1306,9 @@ export default function ProjectWorkspace({
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-border pb-5 text-sm">
                 <span className="font-medium text-foreground">Quadro</span>
                 <span className="text-muted-foreground">
-                    {tasks.length} {tasks.length === 1 ? "tarefa" : "tarefas"}
+                    {selectedLabelIds.length > 0
+                        ? `${visibleTaskCount} de ${tasks.length} tarefas visíveis`
+                        : `${tasks.length} ${tasks.length === 1 ? "tarefa" : "tarefas"}`}
                 </span>
                 {taskQuery.isFetching && !taskQuery.isPending && (
                     <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -838,23 +1317,35 @@ export default function ProjectWorkspace({
                     </span>
                 )}
             </div>
-            <div role="group" aria-label="Visualização das tarefas" className="flex gap-2">
-                <button
-                    type="button"
-                    aria-pressed={taskView === "board"}
-                    onClick={() => selectTaskView("board")}
-                    className={`rounded-lg border px-3 py-2 text-sm font-medium transition ${taskView === "board" ? "border-primary/50 bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:bg-secondary"}`}
-                >
-                    Quadro
-                </button>
-                <button
-                    type="button"
-                    aria-pressed={taskView === "completed"}
-                    onClick={() => selectTaskView("completed")}
-                    className={`rounded-lg border px-3 py-2 text-sm font-medium transition ${taskView === "completed" ? "border-primary/50 bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:bg-secondary"}`}
-                >
-                    Concluídas <span className="ml-1 rounded bg-secondary px-1.5 py-0.5 text-xs">{completedTaskCount}</span>
-                </button>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div role="group" aria-label="Visualização das tarefas" className="flex gap-2">
+                    <button
+                        type="button"
+                        aria-pressed={taskView === "board"}
+                        onClick={() => selectTaskView("board")}
+                        className={`rounded-lg border px-3 py-2 text-sm font-medium transition ${taskView === "board" ? "border-primary/50 bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:bg-secondary"}`}
+                    >
+                        Quadro
+                    </button>
+                    <button
+                        type="button"
+                        aria-pressed={taskView === "completed"}
+                        onClick={() => selectTaskView("completed")}
+                        className={`rounded-lg border px-3 py-2 text-sm font-medium transition ${taskView === "completed" ? "border-primary/50 bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:bg-secondary"}`}
+                    >
+                        Concluídas <span className="ml-1 rounded bg-secondary px-1.5 py-0.5 text-xs">{completedTaskCount}</span>
+                    </button>
+                </div>
+                <ProjectLabelFilter
+                    projectId={project.id}
+                    labels={projectLabels}
+                    selectedLabelIds={selectedLabelIds}
+                    isLoading={projectLabelsQuery.isPending}
+                    isError={projectLabelsQuery.isError}
+                    onToggleLabel={toggleSelectedLabel}
+                    onClear={() => setSelectedLabelIds([])}
+                    onRetry={() => void projectLabelsQuery.refetch()}
+                />
             </div>
 
             {error && (
@@ -903,7 +1394,7 @@ export default function ProjectWorkspace({
                         {visibleColumns.map((column) => {
                             const Icon = column.icon;
                             const isSelected = activeMobileColumn === column.id;
-                            const count = tasksByStatus[column.id]?.length ?? 0;
+                            const count = filteredTasksByStatus[column.id]?.length ?? 0;
 
                             return (
                                 <button
@@ -919,7 +1410,7 @@ export default function ProjectWorkspace({
                                         : "border-border bg-card text-muted-foreground hover:bg-secondary"
                                         } shrink-0`}
                                 >
-                                    <Icon size={14} className={column.color} />
+                                    <Icon size={14} style={{ color: column.color }} />
                                     <span className="truncate">{column.name}</span>
                                     <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px]">{count}</span>
                                 </button>
@@ -943,14 +1434,14 @@ export default function ProjectWorkspace({
                         <div className="grid min-w-0 grid-cols-1 items-start gap-5 pb-2 md:flex md:gap-5">
                             {visibleColumns.map((column) => {
                                 const Icon = column.icon;
-                                const columnTasks = tasksByStatus[column.id] ?? [];
+                                const columnTasks = filteredTasksByStatus[column.id] ?? [];
 
                                 return <TaskColumn
                                     key={column.id}
                                     column={column}
                                     isActiveOnMobile={activeMobileColumn === column.id}
-                                    showReorderControls={taskView === "board" && visibleColumns.length > 1}
-                                    isSortable={taskView === "board" && visibleColumns.length > 1 && !isReorderingColumns}
+                                    showReorderControls={isOwner && taskView === "board" && visibleColumns.length > 1}
+                                    isSortable={isOwner && taskView === "board" && visibleColumns.length > 1 && !isReorderingColumns}
                                     canMoveLeft={taskView === "board" && visibleColumns.indexOf(column) > 0 && !isReorderingColumns}
                                     canMoveRight={taskView === "board" && visibleColumns.indexOf(column) < visibleColumns.length - 1 && !isReorderingColumns}
                                     onMoveLeft={() => moveColumn(column.id, -1)}
@@ -959,9 +1450,9 @@ export default function ProjectWorkspace({
                             {(reorderControls) => (
                                 <>
                             {/* Column header */}
-                            <div className="mb-4 flex items-center justify-between gap-2 px-1 py-1">
+                            <div className="relative z-30 mb-4 flex items-center justify-between gap-2 px-1 py-1">
                                 <div className="flex items-center gap-2.5">
-                                    <Icon size={17} className={column.color} />
+                                    <Icon size={17} style={{ color: column.color }} />
 
                                     <h2 className="text-sm font-semibold text-card-foreground">
                                         {column.name}
@@ -984,14 +1475,13 @@ export default function ProjectWorkspace({
                                             <CheckCheck size={14} aria-hidden="true" />
                                         </button>
                                     )}
-                                    <button
-                                        type="button"
-                                        onClick={() => setColumnEditor({ id: column.id, name: column.name })}
-                                        aria-label={`Renomear coluna ${column.name}`}
-                                        className="rounded-lg border border-border p-1.5 text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground"
-                                    >
-                                        <Pencil size={14} />
-                                    </button>
+                                    {isOwner && <ColumnActionsMenu
+                                        columnId={column.id}
+                                        columnName={column.name}
+                                        canDelete={column.isCustom}
+                                        onEdit={(focus) => editColumn(column, focus)}
+                                        onDelete={() => setColumnToDelete(column)}
+                                    />}
                                     <button
                                         type="button"
                                         onClick={openCreateModal}
@@ -1023,9 +1513,11 @@ export default function ProjectWorkspace({
                                     ) : (
                                         <div className="flex min-h-28 flex-col items-center justify-center rounded-lg border border-dashed border-border px-4 py-6 text-center">
                                             <p className="text-xs text-muted-foreground">
-                                                {tasks.length === 0
-                                                    ? "Crie sua primeira tarefa para começar."
-                                                    : "Nenhuma tarefa por aqui"}
+                                                {selectedLabelIds.length > 0
+                                                    ? "Nenhuma tarefa corresponde às etiquetas selecionadas."
+                                                    : tasks.length === 0
+                                                        ? "Crie sua primeira tarefa para começar."
+                                                        : "Nenhuma tarefa por aqui"}
                                             </p>
                                         </div>
                                     )}
@@ -1044,10 +1536,16 @@ export default function ProjectWorkspace({
                             )}
                         </TaskColumn>;
                             })}
-                            {taskView === "board" && (
+                            {isOwner && taskView === "board" && (
                         <button
                             type="button"
-                            onClick={() => setColumnEditor({ id: null, name: "" })}
+                            onClick={() => setColumnEditor({
+                                id: null,
+                                name: "",
+                                iconOptionId: selectableIconOptions[0]?.id ?? "",
+                                colorOptionId: selectableColorOptions[0]?.id ?? "",
+                                focus: "name",
+                            })}
                             disabled={freeColumnLimitReached}
                             title={freeColumnLimitReached ? "O plano Free permite uma coluna personalizada por projeto" : undefined}
                             className="flex min-h-40 w-full shrink-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-card/40 px-5 text-center text-sm text-muted-foreground transition hover:border-primary/60 hover:bg-primary/5 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 md:max-h-[calc(100dvh-310px)] md:min-h-56 md:w-auto md:flex-1 md:min-w-0"
@@ -1081,19 +1579,35 @@ export default function ProjectWorkspace({
             <TaskModal
                 open={activeModal === "task"}
                 projectId={project.id}
+                plan={isPremium ? "premium" : "free"}
                 columns={currentProject.columns}
+                projectLabels={projectLabels}
                 task={selectedTask}
                 onClose={closeModal}
                 onSubmit={handleSubmitTask}
+                onTaskUpdated={handleTaskUpdated}
                 onDelete={selectedTask ? handleDelete : undefined}
             />
 
             <ProjectModal
-                open={activeModal === "project"}
+                open={isOwner && activeModal === "project"}
                 project={selectedProject}
                 onClose={closeModal}
                 onSubmit={handleSubmitProject}
                 onDelete={handleDeleteProject}
+            />
+            <ProjectLabelsModal
+                open={isOwner && isLabelsModalOpen}
+                projectId={project.id}
+                labels={projectLabels}
+                onClose={() => setIsLabelsModalOpen(false)}
+                onLabelsChanged={handleProjectLabelsChanged}
+            />
+            <ProjectMembersModal
+                open={isOwner && isMembersModalOpen}
+                projectId={project.id}
+                projectName={currentProject.name}
+                onClose={() => setIsMembersModalOpen(false)}
             />
             {columnEditor && (
                 <div
@@ -1109,7 +1623,7 @@ export default function ProjectWorkspace({
                         className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl"
                     >
                         <h2 className="text-lg font-semibold">
-                            {columnEditor.id ? "Renomear coluna" : "Nova coluna"}
+                            {columnEditor.id ? "Editar coluna" : "Nova coluna"}
                         </h2>
                         <label className="block space-y-1.5 text-sm font-medium">
                             Nome
@@ -1118,10 +1632,85 @@ export default function ProjectWorkspace({
                                 defaultValue={columnEditor.name}
                                 required
                                 maxLength={40}
-                                autoFocus
+                                autoFocus={columnEditor.focus === "name"}
                                 className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-primary"
                             />
                         </label>
+                        {columnOptionsQuery.isPending ? (
+                            <p className="text-sm text-muted-foreground">Carregando opções de ícones e cores…</p>
+                        ) : columnOptionsQuery.isError ? (
+                            <div role="alert" className="flex items-center justify-between gap-3 text-sm text-danger">
+                                <span>Não foi possível carregar as opções.</span>
+                                <button
+                                    type="button"
+                                    onClick={() => void columnOptionsQuery.refetch()}
+                                    className="font-medium underline underline-offset-2"
+                                >
+                                    Tentar novamente
+                                </button>
+                            </div>
+                        ) : (
+                            <>
+                                <fieldset className="space-y-2">
+                                    <legend className="text-sm font-medium">Ícone</legend>
+                                    <div role="group" aria-label="Ícone da coluna" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                                        {columnOptions.filter((option) =>
+                                            option.kind === "icon" &&
+                                            (option.enabled || option.id === columnEditor.iconOptionId),
+                                        ).map((option) => {
+                                            const OptionIcon = getProjectColumnIcon(option.value);
+                                            const selected = columnEditor.iconOptionId === option.id;
+                                            return (
+                                                <button
+                                                    key={option.id}
+                                                    type="button"
+                                                    autoFocus={columnEditor.focus === "icon" && option.id === selectableIconOptions[0]?.id}
+                                                    aria-pressed={selected}
+                                                    disabled={isSavingColumn || !option.enabled}
+                                                    onClick={() => setColumnEditor((current) => current ? { ...current, iconOptionId: option.id } : current)}
+                                                    className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs transition disabled:cursor-not-allowed disabled:opacity-60 ${selected ? "border-primary bg-primary/10 text-foreground" : "border-border bg-background text-muted-foreground hover:bg-secondary"}`}
+                                                >
+                                                    <OptionIcon size={16} aria-hidden="true" />
+                                                    <span className="truncate">{option.label}</span>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </fieldset>
+                                <fieldset className="space-y-2">
+                                    <legend className="text-sm font-medium">Cor do ícone</legend>
+                                    <div role="group" aria-label="Cor do ícone da coluna" className="flex flex-wrap gap-2">
+                                        {columnOptions.filter((option) =>
+                                            option.kind === "color" &&
+                                            (option.enabled || option.id === columnEditor.colorOptionId),
+                                        ).map((option) => {
+                                            const selected = columnEditor.colorOptionId === option.id;
+                                            return (
+                                                <button
+                                                    key={option.id}
+                                                    type="button"
+                                                    autoFocus={columnEditor.focus === "color" && option.id === selectableColorOptions[0]?.id}
+                                                    aria-pressed={selected}
+                                                    disabled={isSavingColumn || !option.enabled}
+                                                    onClick={() => setColumnEditor((current) => current ? { ...current, colorOptionId: option.id } : current)}
+                                                    className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs transition disabled:cursor-not-allowed disabled:opacity-60 ${selected ? "border-primary bg-primary/10 text-foreground" : "border-border bg-background text-muted-foreground hover:bg-secondary"}`}
+                                                >
+                                                    <span
+                                                        aria-hidden="true"
+                                                        className="size-4 rounded-full border border-black/10"
+                                                        style={{ backgroundColor: option.value }}
+                                                    />
+                                                    {option.label}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </fieldset>
+                                {(selectableIconOptions.length === 0 || selectableColorOptions.length === 0) && (
+                                    <p className="text-xs text-warning">O administrador precisa disponibilizar ao menos um ícone e uma cor.</p>
+                                )}
+                            </>
+                        )}
                         <div className="flex justify-end gap-2">
                             <button
                                 type="button"
@@ -1133,13 +1722,60 @@ export default function ProjectWorkspace({
                             </button>
                             <button
                                 type="submit"
-                                disabled={isSavingColumn}
+                                disabled={isSavingColumn || columnOptionsQuery.isPending || columnOptionsQuery.isError || selectableIconOptions.length === 0 || selectableColorOptions.length === 0 || !columnEditor.iconOptionId || !columnEditor.colorOptionId}
                                 className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
                             >
                                 {isSavingColumn ? "Salvando..." : "Salvar"}
                             </button>
                         </div>
                     </form>
+                </div>
+            )}
+            {columnToDelete && (
+                <div
+                    className="fixed inset-0 z-[70] grid place-items-center bg-black/65 p-4 backdrop-blur-sm"
+                    onMouseDown={(event) => {
+                        if (event.target === event.currentTarget && !isDeletingColumn) {
+                            setColumnToDelete(null);
+                        }
+                    }}
+                >
+                    <section
+                        role="alertdialog"
+                        aria-modal="true"
+                        aria-labelledby="delete-column-title"
+                        aria-describedby="delete-column-description"
+                        className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl"
+                    >
+                        <h2 id="delete-column-title" className="text-lg font-semibold">
+                            Excluir coluna?
+                        </h2>
+                        <p id="delete-column-description" className="mt-2 text-sm leading-6 text-muted-foreground">
+                            {deletingColumnTaskCount
+                                ? `A coluna “${columnToDelete.name}” ainda possui ${deletingColumnTaskCount} ${deletingColumnTaskCount === 1 ? "tarefa" : "tarefas"}. Mova ${deletingColumnTaskCount === 1 ? "a tarefa" : "as tarefas"} para outra coluna antes de excluí-la.`
+                                : `A coluna “${columnToDelete.name}” será removida. Nenhuma tarefa será excluída.`}
+                        </p>
+                        <div className="mt-6 flex justify-end gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setColumnToDelete(null)}
+                                disabled={isDeletingColumn}
+                                autoFocus
+                                className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary disabled:opacity-50"
+                            >
+                                Cancelar
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => void confirmDeleteColumn()}
+                                disabled={isDeletingColumn || deletingColumnTaskCount > 0}
+                                className="inline-flex items-center gap-2 rounded-lg bg-danger px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                {isDeletingColumn && <LoaderCircle size={15} className="animate-spin" />}
+                                {isDeletingColumn ? "Excluindo..." : "Excluir coluna"}
+                            </button>
+                        </div>
+                    </section>
                 </div>
             )}
             {pendingDelete && <div className="fixed inset-0 z-[70] grid place-items-center bg-black/65 p-4 backdrop-blur-sm"><section role="alertdialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl"><h2 className="text-lg font-semibold">Excluir {pendingDelete === "task" ? "tarefa" : "projeto"}?</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">{pendingDelete === "task" ? `A tarefa “${selectedTask?.title}” será removida. Você terá 7 segundos para desfazer.` : `O projeto “${selectedProject?.name}” e suas tarefas serão ocultados agora e excluídos permanentemente em 10 segundos. Use o botão Restaurar na notificação para cancelar.`}</p><div className="mt-6 flex justify-end gap-2"><button type="button" onClick={() => setPendingDelete(null)} className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary">Cancelar</button><button type="button" onClick={confirmDelete} className="rounded-lg bg-danger px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110">Excluir</button></div></section></div>}

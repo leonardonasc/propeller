@@ -88,6 +88,48 @@ export class TasksController {
     return this.tasksService.findComments(session.user.id, projectId, id);
   }
 
+  @Get(':id/activities')
+  @ApiOperation({ summary: 'Listar atividades da tarefa' })
+  findActivities(
+    @Session() session: UserSession,
+    @Param('projectId') projectId: string,
+    @Param('id') id: string,
+  ) {
+    return this.tasksService.findActivities(session.user.id, projectId, id);
+  }
+
+  @Get(':id/labels')
+  @ApiOperation({ summary: 'Listar etiquetas associadas à tarefa' })
+  findLabels(
+    @Session() session: UserSession,
+    @Param('projectId') projectId: string,
+    @Param('id') id: string,
+  ) {
+    return this.tasksService.findLabels(session.user.id, projectId, id);
+  }
+
+  @Post(':id/labels/:labelId')
+  @ApiOperation({ summary: 'Associar etiqueta à tarefa' })
+  addLabel(
+    @Session() session: UserSession,
+    @Param('projectId') projectId: string,
+    @Param('id') id: string,
+    @Param('labelId') labelId: string,
+  ) {
+    return this.tasksService.addLabel(session.user.id, projectId, id, labelId);
+  }
+
+  @Delete(':id/labels/:labelId')
+  @ApiOperation({ summary: 'Remover etiqueta da tarefa' })
+  removeLabel(
+    @Session() session: UserSession,
+    @Param('projectId') projectId: string,
+    @Param('id') id: string,
+    @Param('labelId') labelId: string,
+  ) {
+    return this.tasksService.removeLabel(session.user.id, projectId, id, labelId);
+  }
+
   @Post(':id/comments')
   @ApiOperation({ summary: 'Adicionar comentário à tarefa' })
   createComment(@Session() session: UserSession, @Param('projectId') projectId: string, @Param('id') id: string, @Body() dto: CreateTaskCommentDto) {

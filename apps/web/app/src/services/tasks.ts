@@ -1,22 +1,30 @@
 // apps/web/app/src/services/tasks.ts
 
-import { bulkTaskCompletionSchema, taskCommentSchema, tasksSchema } from "../schemas/tasks";
-import type { BulkTaskCompletion, CreateTaskInput, TaskComment, UpdateTaskInput } from "../schemas/tasks";
+import { bulkTaskCompletionSchema, taskActivitySchema, taskCommentSchema, tasksSchema, taskSchema } from "../schemas/tasks";
+import type { BulkTaskCompletion, CreateTaskInput, Task, TaskActivity, TaskComment, UpdateTaskInput } from "../schemas/tasks";
+import { projectLabelsSchema } from "../schemas/project-labels";
+import type { ProjectLabel } from "../schemas/project-labels";
 import { API_BASE_PATH } from "./api";
 
 export const taskQueryKey = (projectId: string) =>
     ["projects", projectId, "tasks"] as const;
 
-async function throwTaskRequestError(response: Response, fallback: string): Promise<never> {
+export class TaskConflictError extends Error {}
+
+async function getTaskRequestErrorMessage(response: Response, fallback: string): Promise<string> {
     const result: unknown = await response.json();
-    const message =
+    return (
         typeof result === "object" &&
         result !== null &&
         "message" in result &&
         typeof result.message === "string"
             ? result.message
-            : fallback;
-    throw new Error(message);
+            : fallback
+    );
+}
+
+async function throwTaskRequestError(response: Response, fallback: string): Promise<never> {
+    throw new Error(await getTaskRequestErrorMessage(response, fallback));
 }
 
 export async function completeAllTasks(
@@ -75,7 +83,7 @@ export async function createTask(projectId: string, data: CreateTaskInput) {
         throw new Error("Failed to create task");
     }
 
-    return response.json();
+    return taskSchema.parse(await response.json());
 }
 export async function getTasks(projectId: string) {
     const response = await fetch(`${API_BASE_PATH}/projects/${projectId}/tasks`, {
@@ -93,7 +101,7 @@ export async function getTasks(projectId: string) {
 
     return tasksSchema.parse(await response.json());
 }
-export async function getTask(projectId: string, taskId: string) {
+export async function getTask(projectId: string, taskId: string): Promise<Task> {
     const response = await fetch(`${API_BASE_PATH}/projects/${projectId}/tasks/${taskId}`, {
         method: "GET",
         credentials: "include",
@@ -106,7 +114,50 @@ export async function getTask(projectId: string, taskId: string) {
         throw new Error("Failed to fetch task");
     }
 
-    return response.json();
+    return taskSchema.parse(await response.json());
+}
+
+export async function getTaskLabels(projectId: string, taskId: string): Promise<ProjectLabel[]> {
+    const response = await fetch(
+        `${API_BASE_PATH}/projects/${projectId}/tasks/${taskId}/labels`,
+        { credentials: "include", cache: "no-store" },
+    );
+    if (!response.ok) {
+        return throwTaskRequestError(response, "Não foi possível carregar as etiquetas da tarefa.");
+    }
+    return projectLabelsSchema.parse(await response.json());
+}
+
+async function changeTaskLabel(
+    projectId: string,
+    taskId: string,
+    labelId: string,
+    method: "POST" | "DELETE",
+): Promise<ProjectLabel[]> {
+    const response = await fetch(
+        `${API_BASE_PATH}/projects/${projectId}/tasks/${taskId}/labels/${labelId}`,
+        { method, credentials: "include" },
+    );
+    if (!response.ok) {
+        return throwTaskRequestError(response, "Não foi possível atualizar as etiquetas da tarefa.");
+    }
+    return projectLabelsSchema.parse(await response.json());
+}
+
+export function addTaskLabel(
+    projectId: string,
+    taskId: string,
+    labelId: string,
+): Promise<ProjectLabel[]> {
+    return changeTaskLabel(projectId, taskId, labelId, "POST");
+}
+
+export function removeTaskLabel(
+    projectId: string,
+    taskId: string,
+    labelId: string,
+): Promise<ProjectLabel[]> {
+    return changeTaskLabel(projectId, taskId, labelId, "DELETE");
 }
 export async function updateTask(
     projectId: string,
@@ -123,9 +174,16 @@ export async function updateTask(
     });
 
     if (!response.ok) {
-        throw new Error("Failed to update task");
+        const message = await getTaskRequestErrorMessage(
+            response,
+            "Não foi possível atualizar a tarefa.",
+        );
+        if (response.status === 409) {
+            throw new TaskConflictError(message);
+        }
+        throw new Error(message);
     }
-    return response.json();
+    return taskSchema.parse(await response.json());
 }
 export async function deleteTask(projectId: string, taskId: string) {
     const response = await fetch(`${API_BASE_PATH}/projects/${projectId}/tasks/${taskId}`, {
@@ -146,6 +204,15 @@ export async function getTaskComments(projectId: string, taskId: string): Promis
     const response = await fetch(`${API_BASE_PATH}/projects/${projectId}/tasks/${taskId}/comments`, { credentials: "include", cache: "no-store" });
     if (!response.ok) throw new Error("Não foi possível carregar os comentários");
     return taskCommentSchema.array().parse(await response.json());
+}
+
+export async function getTaskActivities(projectId: string, taskId: string): Promise<TaskActivity[]> {
+    const response = await fetch(`${API_BASE_PATH}/projects/${projectId}/tasks/${taskId}/activities`, {
+        credentials: "include",
+        cache: "no-store",
+    });
+    if (!response.ok) throw new Error("Não foi possível carregar o histórico de atividades.");
+    return taskActivitySchema.array().parse(await response.json());
 }
 
 export async function createTaskComment(projectId: string, taskId: string, content: string): Promise<TaskComment> {

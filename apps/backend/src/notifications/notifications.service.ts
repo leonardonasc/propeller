@@ -1,5 +1,5 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, notInArray, or } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { DATABASE_CONNECTION } from '../database/database-connection.js';
 import * as schema from '../database/schema/index.js';
@@ -15,7 +15,18 @@ export class NotificationsService {
 
   async clear(userId: string) {
     const deleted = await this.db.delete(schema.notifications)
-      .where(eq(schema.notifications.userId, userId)).returning({ id: schema.notifications.id });
+      .where(and(
+        eq(schema.notifications.userId, userId),
+        or(
+          isNull(schema.notifications.invitationId),
+          notInArray(
+            schema.notifications.invitationId,
+            this.db.select({ id: schema.projectInvitations.id })
+              .from(schema.projectInvitations)
+              .where(eq(schema.projectInvitations.status, 'pending')),
+          ),
+        ),
+      )).returning({ id: schema.notifications.id });
     return { deleted: deleted.length };
   }
 

@@ -4,6 +4,8 @@ import type { UserSession } from '@thallesp/nestjs-better-auth';
 import { AdminGuard } from '../auth/guards/admin.guard.js';
 import { AdminService } from './admin.service.js';
 import { UpdateAdminUserDto } from './dto/update-admin-user.dto.js';
+import { UpdateAdminUsernameDto } from './dto/update-admin-username.dto.js';
+import { UpdateProjectColumnOptionDto } from './dto/update-project-column-option.dto.js';
 import { ApiCookieAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 
 @ApiTags('Admin')
@@ -38,6 +40,34 @@ export class AdminController {
   @ApiOperation({ summary: 'Atualizar usuário, banimento ou reativar conta desativada' })
   updateUser(@Session() session: UserSession, @Param('id') id: string, @Body() dto: UpdateAdminUserDto) {
     return this.adminService.updateUser(session.user.id, id, dto);
+  }
+
+  @Patch('users/:id/username')
+  @ApiOperation({ summary: 'Atualizar somente o nome de usuário de uma conta' })
+  updateUsername(
+    @Param('id') id: string,
+    @Body() dto: UpdateAdminUsernameDto | undefined,
+  ) {
+    return this.adminService.updateUsername(id, dto?.username);
+  }
+
+  @Get('project-column-options')
+  @ApiOperation({
+    summary: 'Listar opções globais de ícones e cores das colunas',
+  })
+  listProjectColumnOptions() {
+    return this.adminService.listProjectColumnOptions();
+  }
+
+  @Patch('project-column-options/:id')
+  @ApiOperation({
+    summary: 'Ativar ou desativar uma opção predefinida das colunas',
+  })
+  updateProjectColumnOption(
+    @Param('id') id: string,
+    @Body() dto: UpdateProjectColumnOptionDto | undefined,
+  ) {
+    return this.adminService.updateProjectColumnOption(id, dto?.enabled);
   }
 
   @Delete('users/:id/avatar')

@@ -1,9 +1,37 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
+import { isEmail } from 'class-validator';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { and, eq, isNull, isNotNull, count, inArray, max, ne, sql, lte } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  isNull,
+  isNotNull,
+  count,
+  inArray,
+  max,
+  ne,
+  or,
+  sql,
+  lte,
+} from 'drizzle-orm';
 
 import { CreateProjectDto } from './dto/create-project.dto.js';
 import { ProjectColumnDto } from './dto/project-column.dto.js';
+import {
+  CreateProjectLabelDto,
+  UpdateProjectLabelDto,
+} from './dto/project-label.dto.js';
 import { UpdateProjectDto } from './dto/update-project.dto.js';
 import { DATABASE_CONNECTION } from '../database/database-connection.js';
 import * as schema from '../database/schema/index.js';
@@ -44,17 +72,33 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async findAll(userId: string, archived = false) {
-    return this.db.query.projects.findMany({
+    const projects = await this.db.query.projects.findMany({
       where: and(
-        eq(schema.projects.userId, userId),
         isNull(schema.projects.deletedAt),
         archived ? isNotNull(schema.projects.archivedAt) : isNull(schema.projects.archivedAt),
+        or(
+          eq(schema.projects.userId, userId),
+          inArray(
+            schema.projects.id,
+            this.db
+              .select({ projectId: schema.projectMembers.projectId })
+              .from(schema.projectMembers)
+              .where(eq(schema.projectMembers.userId, userId)),
+          ),
+        ),
       ),
       orderBy: (projects, { desc }) => [desc(projects.updatedAt)],
       with: { 
         tasks: true,
+        user: { columns: { plan: true } },
       },
     });
+
+    return projects.map(({ user: owner, ...project }) => ({
+      ...project,
+      accessRole: project.userId === userId ? 'owner' as const : 'member' as const,
+      ownerPlan: owner.plan,
+    }));
   }
 
   async countActive(userId: string) {
@@ -72,25 +116,549 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
     return { activeProjectCount: value };
   }
 
-  async findOne(userId: string, id: string) {
-  const project = await this.db.query.projects.findFirst({
-    where: and(
-      eq(schema.projects.id, id),
-      eq(schema.projects.userId, userId),
-      isNull(schema.projects.deletedAt),
-    ),
-
-    with: {
-      tasks: true,
-    },
-  })
-
-  if (!project) {
-    throw new NotFoundException("Projeto não encontrado")
+  async findColumnOptions() {
+    return this.db
+      .select()
+      .from(schema.projectColumnOptions)
+      .orderBy(
+        asc(schema.projectColumnOptions.kind),
+        asc(schema.projectColumnOptions.position),
+        asc(schema.projectColumnOptions.id),
+      );
   }
 
-  return project
-}
+  async findOne(userId: string, id: string) {
+    const project = await this.db.query.projects.findFirst({
+      where: and(
+        eq(schema.projects.id, id),
+        isNull(schema.projects.deletedAt),
+        or(
+          eq(schema.projects.userId, userId),
+          inArray(
+            schema.projects.id,
+            this.db
+              .select({ projectId: schema.projectMembers.projectId })
+              .from(schema.projectMembers)
+              .where(eq(schema.projectMembers.userId, userId)),
+          ),
+        ),
+      ),
+      with: {
+        tasks: true,
+        user: { columns: { plan: true } },
+      },
+    });
+
+    if (!project) {
+      throw new NotFoundException('Projeto não encontrado');
+    }
+
+    const { user: owner, ...projectData } = project;
+    return {
+      ...projectData,
+      accessRole: project.userId === userId ? 'owner' as const : 'member' as const,
+      ownerPlan: owner.plan,
+    };
+  }
+
+  async findLabels(userId: string, projectId: string) {
+    await this.ensureProjectAccess(userId, projectId);
+
+    return this.db
+      .select({
+        id: schema.projectLabels.id,
+        projectId: schema.projectLabels.projectId,
+        name: schema.projectLabels.name,
+        color: schema.projectLabels.color,
+        createdAt: schema.projectLabels.createdAt,
+        updatedAt: schema.projectLabels.updatedAt,
+      })
+      .from(schema.projectLabels)
+      .where(eq(schema.projectLabels.projectId, projectId))
+      .orderBy(asc(schema.projectLabels.name));
+  }
+
+  async listMembers(userId: string, projectId: string) {
+    const [project] = await this.db
+      .select({ id: schema.projects.id, userId: schema.projects.userId })
+      .from(schema.projects)
+      .where(
+        and(
+          eq(schema.projects.id, projectId),
+          eq(schema.projects.userId, userId),
+          isNull(schema.projects.deletedAt),
+        ),
+      );
+    if (!project) {
+      throw new NotFoundException('Projeto não encontrado.');
+    }
+
+    const [owner] = await this.db
+      .select({
+        id: schema.user.id,
+        name: schema.user.name,
+        email: schema.user.email,
+        image: schema.user.image,
+      })
+      .from(schema.user)
+      .where(eq(schema.user.id, project.userId));
+    const members = await this.db
+      .select({
+        userId: schema.user.id,
+        name: schema.user.name,
+        email: schema.user.email,
+        image: schema.user.image,
+        joinedAt: schema.projectMembers.createdAt,
+      })
+      .from(schema.projectMembers)
+      .innerJoin(
+        schema.user,
+        eq(schema.projectMembers.userId, schema.user.id),
+      )
+      .where(eq(schema.projectMembers.projectId, projectId))
+      .orderBy(asc(schema.user.name));
+    const invitations = await this.db
+      .select({
+        id: schema.projectInvitations.id,
+        inviteeUserId: schema.user.id,
+        name: schema.user.name,
+        email: schema.user.email,
+        status: schema.projectInvitations.status,
+        createdAt: schema.projectInvitations.createdAt,
+      })
+      .from(schema.projectInvitations)
+      .innerJoin(
+        schema.user,
+        eq(schema.projectInvitations.inviteeUserId, schema.user.id),
+      )
+      .where(
+        and(
+          eq(schema.projectInvitations.projectId, projectId),
+          eq(schema.projectInvitations.status, 'pending'),
+        ),
+      )
+      .orderBy(asc(schema.projectInvitations.createdAt));
+
+    return { owner, members, invitations };
+  }
+
+  async inviteMember(userId: string, projectId: string, emailValue: unknown) {
+    if (typeof emailValue !== 'string') {
+      throw new BadRequestException('Informe um e-mail válido.');
+    }
+    const email = emailValue.trim().toLowerCase();
+    if (!isEmail(email) || email.length > 254) {
+      throw new BadRequestException('Informe um e-mail válido.');
+    }
+
+    return this.db.transaction(async (tx) => {
+      const project = await this.lockOwnedProject(tx, userId, projectId);
+      const [invitee] = await tx
+        .select({
+          id: schema.user.id,
+          name: schema.user.name,
+          email: schema.user.email,
+        })
+        .from(schema.user)
+        .where(
+          and(
+            eq(sql<string>`lower(${schema.user.email})`, email),
+            isNull(schema.user.deletedAt),
+          ),
+        )
+        .limit(1);
+
+      if (!invitee) {
+        throw new NotFoundException(
+          'Não encontramos uma conta ativa do Propeller com esse e-mail.',
+        );
+      }
+      if (invitee.id === userId) {
+        throw new BadRequestException(
+          'Você já é proprietário deste projeto.',
+        );
+      }
+
+      const [member] = await tx
+        .select({ userId: schema.projectMembers.userId })
+        .from(schema.projectMembers)
+        .where(
+          and(
+            eq(schema.projectMembers.projectId, projectId),
+            eq(schema.projectMembers.userId, invitee.id),
+          ),
+        )
+        .for('update');
+      if (member) {
+        throw new ConflictException(
+          'Este usuário já é membro do projeto.',
+        );
+      }
+
+      const [pendingInvitation] = await tx
+        .select({ id: schema.projectInvitations.id })
+        .from(schema.projectInvitations)
+        .where(
+          and(
+            eq(schema.projectInvitations.projectId, projectId),
+            eq(schema.projectInvitations.inviteeUserId, invitee.id),
+            eq(schema.projectInvitations.status, 'pending'),
+          ),
+        )
+        .for('update');
+      if (pendingInvitation) {
+        throw new ConflictException(
+          'Já existe um convite pendente para este usuário.',
+        );
+      }
+
+      const [owner] = await tx
+        .select({ name: schema.user.name })
+        .from(schema.user)
+        .where(eq(schema.user.id, userId));
+      const [invitation] = await tx
+        .insert(schema.projectInvitations)
+        .values({
+          id: crypto.randomUUID(),
+          projectId,
+          inviterUserId: userId,
+          inviteeUserId: invitee.id,
+        })
+        .returning();
+
+      await tx.insert(schema.notifications).values({
+        id: crypto.randomUUID(),
+        userId: invitee.id,
+        invitationId: invitation.id,
+        title: 'Convite para projeto',
+        message: `${owner.name} convidou você para o projeto “${project.name}”. Abra a notificação para responder.`,
+      });
+
+      return {
+        id: invitation.id,
+        inviteeUserId: invitee.id,
+        name: invitee.name,
+        email: invitee.email,
+        status: invitation.status,
+        createdAt: invitation.createdAt,
+      };
+    });
+  }
+
+  async findInvitation(userId: string, invitationId: string) {
+    const [invitation] = await this.db
+      .select({
+        id: schema.projectInvitations.id,
+        projectId: schema.projectInvitations.projectId,
+        projectName: schema.projects.name,
+        ownerName: schema.user.name,
+        status: schema.projectInvitations.status,
+        createdAt: schema.projectInvitations.createdAt,
+        respondedAt: schema.projectInvitations.respondedAt,
+      })
+      .from(schema.projectInvitations)
+      .innerJoin(
+        schema.projects,
+        eq(schema.projectInvitations.projectId, schema.projects.id),
+      )
+      .innerJoin(schema.user, eq(schema.projects.userId, schema.user.id))
+      .where(
+        and(
+          eq(schema.projectInvitations.id, invitationId),
+          eq(schema.projectInvitations.inviteeUserId, userId),
+        ),
+      )
+      .limit(1);
+
+    if (!invitation) {
+      throw new NotFoundException('Convite não encontrado.');
+    }
+    return invitation;
+  }
+
+  async respondInvitation(
+    userId: string,
+    invitationId: string,
+    response: unknown,
+  ) {
+    if (response !== 'accepted' && response !== 'declined') {
+      throw new BadRequestException('Resposta de convite inválida.');
+    }
+
+    return this.db.transaction(async (tx) => {
+      const [requestedInvitation] = await tx
+        .select({ projectId: schema.projectInvitations.projectId })
+        .from(schema.projectInvitations)
+        .where(
+          and(
+            eq(schema.projectInvitations.id, invitationId),
+            eq(schema.projectInvitations.inviteeUserId, userId),
+          ),
+        )
+        .limit(1);
+      if (!requestedInvitation) {
+        throw new NotFoundException('Convite não encontrado.');
+      }
+
+      const [project] = await tx
+        .select({ id: schema.projects.id })
+        .from(schema.projects)
+        .where(
+          and(
+            eq(schema.projects.id, requestedInvitation.projectId),
+            isNull(schema.projects.deletedAt),
+          ),
+        )
+        .for('update');
+      if (!project) {
+        throw new ConflictException('Este projeto não está mais disponível.');
+      }
+
+      const [invitation] = await tx
+        .select()
+        .from(schema.projectInvitations)
+        .where(
+          and(
+            eq(schema.projectInvitations.id, invitationId),
+            eq(schema.projectInvitations.inviteeUserId, userId),
+          ),
+        )
+        .for('update');
+      if (!invitation) {
+        throw new NotFoundException('Convite não encontrado.');
+      }
+      if (invitation.status !== 'pending') {
+        throw new ConflictException('Este convite já foi respondido.');
+      }
+
+      if (response === 'accepted') {
+        const [existingMember] = await tx
+          .select({ userId: schema.projectMembers.userId })
+          .from(schema.projectMembers)
+          .where(
+            and(
+              eq(schema.projectMembers.projectId, invitation.projectId),
+              eq(schema.projectMembers.userId, userId),
+            ),
+          )
+          .for('update');
+        if (existingMember) {
+          throw new ConflictException('Você já é membro deste projeto.');
+        }
+
+        await tx.insert(schema.projectMembers).values({
+          projectId: invitation.projectId,
+          userId,
+        });
+      }
+
+      const respondedAt = new Date();
+      const [updatedInvitation] = await tx
+        .update(schema.projectInvitations)
+        .set({ status: response, respondedAt, updatedAt: respondedAt })
+        .where(
+          and(
+            eq(schema.projectInvitations.id, invitationId),
+            eq(schema.projectInvitations.status, 'pending'),
+          ),
+        )
+        .returning();
+      if (!updatedInvitation) {
+        throw new ConflictException('Este convite já foi respondido.');
+      }
+
+      await tx
+        .update(schema.notifications)
+        .set({ readAt: respondedAt })
+        .where(
+          and(
+            eq(schema.notifications.invitationId, invitationId),
+            eq(schema.notifications.userId, userId),
+            isNull(schema.notifications.readAt),
+          ),
+        );
+
+      return updatedInvitation;
+    });
+  }
+
+  async removeMember(userId: string, projectId: string, memberId: string) {
+    return this.db.transaction(async (tx) => {
+      const project = await this.lockOwnedProject(tx, userId, projectId);
+      if (memberId === project.userId) {
+        throw new BadRequestException('O proprietário não pode ser removido.');
+      }
+
+      const [member] = await tx
+        .select({ userId: schema.projectMembers.userId })
+        .from(schema.projectMembers)
+        .where(
+          and(
+            eq(schema.projectMembers.projectId, projectId),
+            eq(schema.projectMembers.userId, memberId),
+          ),
+        )
+        .for('update');
+      if (!member) {
+        throw new NotFoundException('Membro não encontrado.');
+      }
+
+      await tx
+        .delete(schema.projectMembers)
+        .where(
+          and(
+            eq(schema.projectMembers.projectId, projectId),
+            eq(schema.projectMembers.userId, memberId),
+          ),
+        );
+
+      const revokedAt = new Date();
+      const revokedInvitations = await tx
+        .update(schema.projectInvitations)
+        .set({ status: 'revoked', respondedAt: revokedAt, updatedAt: revokedAt })
+        .where(
+          and(
+            eq(schema.projectInvitations.projectId, projectId),
+            eq(schema.projectInvitations.inviteeUserId, memberId),
+            eq(schema.projectInvitations.status, 'pending'),
+          ),
+        )
+        .returning({ id: schema.projectInvitations.id });
+
+      if (revokedInvitations.length > 0) {
+        await tx
+          .update(schema.notifications)
+          .set({ readAt: revokedAt })
+          .where(
+            and(
+              eq(schema.notifications.userId, memberId),
+              inArray(
+                schema.notifications.invitationId,
+                revokedInvitations.map(({ id }) => id),
+              ),
+            ),
+          );
+      }
+
+      return { success: true };
+    });
+  }
+
+  async createLabel(
+    userId: string,
+    projectId: string,
+    dto: CreateProjectLabelDto,
+  ) {
+    const labelData = this.validateProjectLabel(dto.name, dto.color);
+
+    return this.db.transaction(async (tx) => {
+      await this.lockOwnedProject(tx, userId, projectId);
+
+      const [duplicate] = await tx
+        .select({ id: schema.projectLabels.id })
+        .from(schema.projectLabels)
+        .where(
+          and(
+            eq(schema.projectLabels.projectId, projectId),
+            eq(schema.projectLabels.normalizedName, labelData.normalizedName),
+          ),
+        );
+      if (duplicate) {
+        throw new ConflictException(
+          'Já existe uma etiqueta com esse nome neste projeto.',
+        );
+      }
+
+      const [label] = await tx
+        .insert(schema.projectLabels)
+        .values({
+          id: crypto.randomUUID(),
+          projectId,
+          ...labelData,
+        })
+        .returning();
+
+      return label;
+    });
+  }
+
+  async updateLabel(
+    userId: string,
+    projectId: string,
+    labelId: string,
+    dto: UpdateProjectLabelDto,
+  ) {
+    if (dto.name === undefined && dto.color === undefined) {
+      throw new BadRequestException('Informe o nome ou a cor da etiqueta.');
+    }
+
+    return this.db.transaction(async (tx) => {
+      await this.lockOwnedProject(tx, userId, projectId);
+
+      const [existingLabel] = await tx
+        .select()
+        .from(schema.projectLabels)
+        .where(
+          and(
+            eq(schema.projectLabels.id, labelId),
+            eq(schema.projectLabels.projectId, projectId),
+          ),
+        )
+        .for('update');
+      if (!existingLabel) {
+        throw new NotFoundException('Etiqueta não encontrada.');
+      }
+
+      const labelData = this.validateProjectLabel(
+        dto.name ?? existingLabel.name,
+        dto.color ?? existingLabel.color,
+      );
+      const [duplicate] = await tx
+        .select({ id: schema.projectLabels.id })
+        .from(schema.projectLabels)
+        .where(
+          and(
+            eq(schema.projectLabels.projectId, projectId),
+            eq(schema.projectLabels.normalizedName, labelData.normalizedName),
+            ne(schema.projectLabels.id, labelId),
+          ),
+        );
+      if (duplicate) {
+        throw new ConflictException(
+          'Já existe uma etiqueta com esse nome neste projeto.',
+        );
+      }
+
+      const [label] = await tx
+        .update(schema.projectLabels)
+        .set({ ...labelData, updatedAt: new Date() })
+        .where(eq(schema.projectLabels.id, labelId))
+        .returning();
+
+      return label;
+    });
+  }
+
+  async deleteLabel(userId: string, projectId: string, labelId: string) {
+    return this.db.transaction(async (tx) => {
+      await this.lockOwnedProject(tx, userId, projectId);
+
+      const [label] = await tx
+        .delete(schema.projectLabels)
+        .where(
+          and(
+            eq(schema.projectLabels.id, labelId),
+            eq(schema.projectLabels.projectId, projectId),
+          ),
+        )
+        .returning({ id: schema.projectLabels.id });
+      if (!label) {
+        throw new NotFoundException('Etiqueta não encontrada.');
+      }
+
+      return { success: true };
+    });
+  }
 
   async create(userId: string, dto: CreateProjectDto) {
     return this.db.transaction(async (tx) => {
@@ -133,6 +701,34 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
           ),
         );
 
+      const activeOptions = await tx
+        .select()
+        .from(schema.projectColumnOptions)
+        .where(eq(schema.projectColumnOptions.enabled, true))
+        .for('share');
+      const resolveDefaultOption = (
+        kind: 'icon' | 'color',
+        preferredId: string | undefined,
+      ) =>
+        activeOptions.find(
+          (option) => option.kind === kind && option.id === preferredId,
+        ) ??
+        activeOptions.find((option) => option.kind === kind);
+      const columns = schema.DEFAULT_PROJECT_COLUMNS.map((column) => {
+        const iconOption = resolveDefaultOption('icon', column.iconOptionId);
+        const colorOption = resolveDefaultOption('color', column.colorOptionId);
+        if (!iconOption || !colorOption) {
+          throw new ConflictException(
+            'Não há opções ativas de ícone e cor para criar o projeto.',
+          );
+        }
+        return {
+          ...column,
+          iconOptionId: iconOption.id,
+          colorOptionId: colorOption.id,
+        };
+      });
+
       const [project] = await tx
         .insert(schema.projects)
         .values({
@@ -141,10 +737,15 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
           name: dto.name,
           description: dto.description,
           position: (lastProject?.position ?? -1) + 1,
+          columns,
         })
         .returning();
 
-      return project;
+      return {
+        ...project,
+        accessRole: 'owner' as const,
+        ownerPlan: account.plan,
+      };
     });
   }
 
@@ -305,9 +906,11 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async createColumn(userId: string, projectId: string, dto: ProjectColumnDto) {
-    const name = dto.name.trim();
-    if (!name) {
-      throw new BadRequestException('O nome da coluna não pode ficar vazio.');
+    const name = typeof dto?.name === 'string' ? dto.name.trim() : '';
+    if (!name || name.length > 40) {
+      throw new BadRequestException(
+        'Informe um nome de coluna de até 40 caracteres.',
+      );
     }
 
     return this.db.transaction(async (tx) => {
@@ -346,11 +949,34 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
         );
       }
 
+      const activeOptions = await tx
+        .select()
+        .from(schema.projectColumnOptions)
+        .where(eq(schema.projectColumnOptions.enabled, true))
+        .for('share');
+      const resolveOption = (kind: 'icon' | 'color', requestedId?: string) => {
+        const option = activeOptions.find(
+          (item) =>
+            item.kind === kind &&
+            (requestedId === undefined || item.id === requestedId),
+        );
+        if (!option) {
+          throw new BadRequestException(
+            requestedId
+              ? 'A opção selecionada não está disponível.'
+              : 'Não há opções de coluna disponíveis para este tipo.',
+          );
+        }
+        return option.id;
+      };
+
       const column = {
         id: crypto.randomUUID(),
         name,
         position: project.columns.length,
         isCustom: true,
+        iconOptionId: resolveOption('icon', dto.iconOptionId),
+        colorOptionId: resolveOption('color', dto.colorOptionId),
       };
       await tx
         .update(schema.projects)
@@ -370,9 +996,11 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
     columnId: string,
     dto: ProjectColumnDto,
   ) {
-    const name = dto.name.trim();
-    if (!name) {
-      throw new BadRequestException('O nome da coluna não pode ficar vazio.');
+    const name = typeof dto?.name === 'string' ? dto.name.trim() : '';
+    if (!name || name.length > 40) {
+      throw new BadRequestException(
+        'Informe um nome de coluna de até 40 caracteres.',
+      );
     }
 
     return this.db.transaction(async (tx) => {
@@ -397,7 +1025,57 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
         throw new NotFoundException('Coluna não encontrada.');
       }
 
-      const renamedColumn = { ...column, name };
+      const activeOptions =
+        dto.iconOptionId !== undefined ||
+        dto.colorOptionId !== undefined ||
+        !column.iconOptionId ||
+        !column.colorOptionId
+          ? await tx
+              .select()
+              .from(schema.projectColumnOptions)
+              .where(eq(schema.projectColumnOptions.enabled, true))
+              .for('share')
+          : [];
+      const resolveOption = (
+        kind: 'icon' | 'color',
+        requestedId: string | undefined,
+        currentId: string | undefined,
+      ) => {
+        if (requestedId !== undefined) {
+          if (requestedId === currentId && currentId) return currentId;
+          const option = activeOptions.find(
+            (item) => item.kind === kind && item.id === requestedId,
+          );
+          if (!option) {
+            throw new BadRequestException(
+              'A opção selecionada não está disponível.',
+            );
+          }
+          return option.id;
+        }
+        if (currentId) return currentId;
+        const option = activeOptions.find((item) => item.kind === kind);
+        if (!option) {
+          throw new BadRequestException(
+            'Não há opções de coluna disponíveis para este tipo.',
+          );
+        }
+        return option.id;
+      };
+      const renamedColumn = {
+        ...column,
+        name,
+        iconOptionId: resolveOption(
+          'icon',
+          dto.iconOptionId,
+          column.iconOptionId,
+        ),
+        colorOptionId: resolveOption(
+          'color',
+          dto.colorOptionId,
+          column.colorOptionId,
+        ),
+      };
       await tx
         .update(schema.projects)
         .set({
@@ -409,6 +1087,59 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
         .where(eq(schema.projects.id, projectId));
 
       return renamedColumn;
+    });
+  }
+
+  async deleteColumn(userId: string, projectId: string, columnId: string) {
+    return this.db.transaction(async (tx) => {
+      const [project] = await tx
+        .select({ id: schema.projects.id, columns: schema.projects.columns })
+        .from(schema.projects)
+        .where(
+          and(
+            eq(schema.projects.id, projectId),
+            eq(schema.projects.userId, userId),
+            isNull(schema.projects.deletedAt),
+          ),
+        )
+        .for('update');
+
+      if (!project) {
+        throw new NotFoundException('Projeto não encontrado.');
+      }
+
+      const column = project.columns.find((item) => item.id === columnId);
+      if (!column || !column.isCustom) {
+        throw new NotFoundException('Coluna personalizada não encontrada.');
+      }
+
+      const [task] = await tx
+        .select({ id: schema.tasks.id })
+        .from(schema.tasks)
+        .where(
+          and(
+            eq(schema.tasks.projectId, projectId),
+            eq(schema.tasks.status, columnId),
+          ),
+        )
+        .limit(1);
+
+      if (task) {
+        throw new ConflictException(
+          'Mova as tarefas para outra coluna antes de excluir esta coluna.',
+        );
+      }
+
+      const columns = project.columns
+        .filter((item) => item.id !== columnId)
+        .map((item, position) => ({ ...item, position }));
+
+      await tx
+        .update(schema.projects)
+        .set({ columns, updatedAt: new Date() })
+        .where(eq(schema.projects.id, projectId));
+
+      return columns;
     });
   }
 
@@ -767,5 +1498,83 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
           lte(schema.projects.deletedAt, new Date(Date.now() - 10_000)),
         ),
       );
+  }
+
+  private validateProjectLabel(nameValue: unknown, colorValue: unknown) {
+    if (typeof nameValue !== 'string') {
+      throw new BadRequestException('O nome da etiqueta é obrigatório.');
+    }
+
+    const name = nameValue.normalize('NFKC').trim().replace(/\s+/gu, ' ');
+    if (!name) {
+      throw new BadRequestException('O nome da etiqueta é obrigatório.');
+    }
+    if (name.length > 40) {
+      throw new BadRequestException(
+        'O nome da etiqueta deve ter no máximo 40 caracteres.',
+      );
+    }
+    if (typeof colorValue !== 'string' || !/^#[0-9a-f]{6}$/i.test(colorValue)) {
+      throw new BadRequestException(
+        'A cor da etiqueta deve estar no formato hexadecimal #RRGGBB.',
+      );
+    }
+
+    return {
+      name,
+      normalizedName: name.toLowerCase(),
+      color: colorValue.toUpperCase(),
+    };
+  }
+
+  private async ensureProjectAccess(userId: string, projectId: string) {
+    const [project] = await this.db
+      .select({ id: schema.projects.id })
+      .from(schema.projects)
+      .where(
+        and(
+          eq(schema.projects.id, projectId),
+          isNull(schema.projects.deletedAt),
+          or(
+            eq(schema.projects.userId, userId),
+            inArray(
+              schema.projects.id,
+              this.db
+                .select({ projectId: schema.projectMembers.projectId })
+                .from(schema.projectMembers)
+                .where(eq(schema.projectMembers.userId, userId)),
+            ),
+          ),
+        ),
+      );
+    if (!project) {
+      throw new NotFoundException('Projeto não encontrado.');
+    }
+  }
+
+  private async lockOwnedProject(
+    tx: Parameters<Parameters<typeof this.db.transaction>[0]>[0],
+    userId: string,
+    projectId: string,
+  ) {
+    const [project] = await tx
+      .select({
+        id: schema.projects.id,
+        name: schema.projects.name,
+        userId: schema.projects.userId,
+      })
+      .from(schema.projects)
+      .where(
+        and(
+          eq(schema.projects.id, projectId),
+          eq(schema.projects.userId, userId),
+          isNull(schema.projects.deletedAt),
+        ),
+      )
+      .for('update');
+    if (!project) {
+      throw new NotFoundException('Projeto não encontrado.');
+    }
+    return project;
   }
 }

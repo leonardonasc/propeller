@@ -1,20 +1,40 @@
 import { z } from 'zod';
+import { projectLabelSchema } from './project-labels';
 
-export const createTaskSchema = z.object({
-    title: z.string().min(1, { message: 'O título da tarefa é obrigatório' })
-        .max(50, { message: 'O título da tarefa deve ter no máximo 50 caracteres' }),
-    description: z.string()
-        .max(200, { message: 'A descrição da tarefa deve ter no máximo 200 caracteres' })
-        .nullable()
-        .optional(),
-    position: z.number().int().nonnegative().optional(),
-    status: z.string().min(1, { message: 'Selecione uma coluna para a tarefa' }),
-    priority: z.enum(['low', 'medium', 'high'], { message: 'A prioridade da tarefa deve ser "low", "medium" ou "high"' }),
-    dueDate: z.date().optional().nullable().default(new Date()),
-    projectId: z.string(),
-});
+export type TaskPlan = 'free' | 'premium';
 
-export const updateTaskSchema = createTaskSchema.partial();
+export function getTaskDescriptionLimit(plan: TaskPlan): number {
+    return plan === 'premium' ? 10000 : 2000;
+}
+
+export function createTaskSchemaForPlan(plan: TaskPlan) {
+    const descriptionLimit = getTaskDescriptionLimit(plan);
+
+    return z.object({
+        title: z.string().min(1, { message: 'O título da tarefa é obrigatório' })
+            .max(50, { message: 'O título da tarefa deve ter no máximo 50 caracteres' }),
+        description: z.string()
+            .max(descriptionLimit, {
+                message: `A descrição da tarefa deve ter no máximo ${descriptionLimit} caracteres`,
+            })
+            .nullable()
+            .optional(),
+        position: z.number().int().nonnegative().optional(),
+        status: z.string().min(1, { message: 'Selecione uma coluna para a tarefa' }),
+        priority: z.enum(['low', 'medium', 'high'], { message: 'A prioridade da tarefa deve ser "low", "medium" ou "high"' }),
+        dueDate: z.date().optional().nullable().default(new Date()),
+        projectId: z.string(),
+    });
+}
+
+export function updateTaskSchemaForPlan(plan: TaskPlan) {
+    return createTaskSchemaForPlan(plan).partial().extend({
+        expectedUpdatedAt: z.string().optional(),
+    });
+}
+
+export const createTaskSchema = createTaskSchemaForPlan('premium');
+export const updateTaskSchema = updateTaskSchemaForPlan('premium');
 
 export const taskSchema = z.object({
     id: z.string(),
@@ -25,12 +45,27 @@ export const taskSchema = z.object({
     priority: z.enum(['low', 'medium', 'high']),
     dueDate: z.coerce.date().nullable(),
     projectId: z.string(),
+    labels: z.array(projectLabelSchema).default([]),
     createdAt: z.coerce.date(),
     updatedAt: z.coerce.date(),
 });
 
 export const taskCommentSchema = z.object({
     id: z.string(), taskId: z.string(), userId: z.string(), content: z.string(),
+    createdAt: z.coerce.date(),
+    author: z.object({ id: z.string(), name: z.string(), image: z.string().nullable() }).nullable().optional(),
+});
+
+export const taskActivitySchema = z.object({
+    id: z.string(),
+    taskId: z.string(),
+    userId: z.string(),
+    action: z.enum(['created', 'updated']),
+    changes: z.array(z.object({
+        field: z.enum(['title', 'description', 'priority', 'dueDate', 'status']),
+        oldValue: z.string().nullable(),
+        newValue: z.string().nullable(),
+    })),
     createdAt: z.coerce.date(),
     author: z.object({ id: z.string(), name: z.string(), image: z.string().nullable() }).nullable().optional(),
 });
@@ -49,6 +84,7 @@ export const bulkTaskCompletionSchema = z.object({
 
 
 export type TaskComment = z.infer<typeof taskCommentSchema>;
+export type TaskActivity = z.infer<typeof taskActivitySchema>;
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
 export type Task = z.infer<typeof taskSchema>;

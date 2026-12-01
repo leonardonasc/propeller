@@ -2,7 +2,7 @@ import type { Task } from '../schemas/tasks';
 
 /** Summary of a user shown in the admin area. */
 export type UserRecord = {
-  id: string; name: string; email: string; role: 'user' | 'admin'; plan: 'free' | 'premium';
+  id: string; name: string; username: string; email: string; role: 'user' | 'admin'; plan: 'free' | 'premium';
   isBanned: boolean; bannedUntil: string | null; deletedAt: string | null; createdAt: string;
 };
 /** Project summary shown in a user admin details view. */
