@@ -1,6 +1,6 @@
 "use client"
 
-import { CalendarDays, CircleCheck, Circle } from "lucide-react"
+import { Archive, ArchiveRestore, CalendarDays, CircleCheck, Circle } from "lucide-react"
 import { useSortable } from "@dnd-kit/sortable"
 import type { Task } from "../../../../src/schemas/tasks"
 import ProjectLabelBadge from "./project-label-badge"
@@ -10,11 +10,14 @@ interface TaskCardProps {
     onEdit: (task: Task) => void
     onComplete?: (task: Task) => void
     onReopen?: (task: Task) => void
+    onArchive?: (task: Task) => void
+    onRestore?: (task: Task) => void
     isOverlay?: boolean
     disableDrag?: boolean
+    compact?: boolean
 }
 
-export default function TaskCard({ task, onEdit, onComplete, onReopen, isOverlay = false, disableDrag = false }: TaskCardProps) {
+export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive, onRestore, isOverlay = false, disableDrag = false, compact = false }: TaskCardProps) {
     const {
         attributes,
         listeners,
@@ -50,7 +53,7 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, isOverlay
                 }
                 listeners?.onKeyDown?.(event);
             }}
-            className={`group rounded-xl border border-border bg-background p-4 text-foreground shadow-sm transition hover:border-primary/40 hover:shadow-md ${isDragging && !isOverlay ? "z-10 opacity-0" : ""
+            className={`group rounded-xl border border-border bg-background ${compact ? "p-2.5" : "p-4"} text-foreground shadow-sm transition hover:border-primary/40 hover:shadow-md ${isDragging && !isOverlay ? "z-10 opacity-0" : ""
                 } ${isOverlay ? "w-full cursor-grabbing shadow-2xl shadow-black/30" : "cursor-pointer hover:bg-card"
                 }`}
         >
@@ -105,18 +108,48 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, isOverlay
                             <Circle size={17} />
                         </button>
                     )}
+                    {onArchive && !isOverlay && (
+                        <button
+                            type="button"
+                            onPointerDown={(event) => event.stopPropagation()}
+                            onClick={(event) => {
+                                event.stopPropagation();
+                                onArchive(task);
+                            }}
+                            aria-label={`Arquivar tarefa ${task.title}`}
+                            title="Arquivar tarefa"
+                            className="rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
+                        >
+                            <Archive size={16} aria-hidden="true" />
+                        </button>
+                    )}
+                    {onRestore && !isOverlay && (
+                        <button
+                            type="button"
+                            onPointerDown={(event) => event.stopPropagation()}
+                            onClick={(event) => {
+                                event.stopPropagation();
+                                onRestore(task);
+                            }}
+                            aria-label={`Restaurar tarefa ${task.title}`}
+                            title="Restaurar tarefa"
+                            className="rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
+                        >
+                            <ArchiveRestore size={16} aria-hidden="true" />
+                        </button>
+                    )}
                 </div>
             </div>
 
             {task.description?.trim() && (
-                <p className="mt-2 line-clamp-3 whitespace-pre-line text-xs leading-5 text-muted-foreground">
+                <p className={`${compact ? "mt-1 line-clamp-1" : "mt-2 line-clamp-3"} whitespace-pre-line text-xs leading-5 text-muted-foreground`}>
                     {task.description}
                 </p>
             )}
 
             {task.dueDate && (
                 <div
-                    className={`mt-3 inline-flex w-fit items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium ${
+                    className={`${compact ? "mt-1.5" : "mt-3"} inline-flex w-fit items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium ${
                         new Date(task.dueDate) < new Date()
                             ? "bg-danger/10 text-danger"
                             : "bg-secondary text-muted-foreground"

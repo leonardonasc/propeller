@@ -227,14 +227,27 @@ export class TasksService {
     const project = await this.ensureProjectAccess(userId, projectId);
     await this.validateDescriptionLength(project.userId, dto.description);
     const status = dto.status ?? 'todo';
-    if (!project.columns.some((column) => column.id === status)) {
-      throw new BadRequestException('A coluna selecionada não existe neste projeto.');
+    if (
+      !project.columns.some(
+        (column) => column.id === status && !column.archivedAt,
+      )
+    ) {
+      throw new BadRequestException(
+        'A coluna selecionada não existe neste projeto.',
+      );
     }
 
     return this.db.transaction(async (tx) => {
-      await tx.update(schema.tasks)
+      await tx
+        .update(schema.tasks)
         .set({ position: sql`${schema.tasks.position} + 1` })
-        .where(and(eq(schema.tasks.projectId, projectId), eq(schema.tasks.status, status)));
+        .where(
+          and(
+            eq(schema.tasks.projectId, projectId),
+            eq(schema.tasks.status, status),
+            isNull(schema.tasks.archivedAt),
+          ),
+        );
 
       const [task] = await tx
         .insert(schema.tasks)
@@ -260,6 +273,36 @@ export class TasksService {
 
       return { ...task, labels: [] };
     });
+  }
+
+  async setArchived(
+    userId: string,
+    projectId: string,
+    id: string,
+    archived: unknown,
+  ) {
+    if (typeof archived !== 'boolean') {
+      throw new BadRequestException('O estado de arquivamento é inválido.');
+    }
+
+    await this.ensureProjectAccess(userId, projectId);
+
+    const [task] = await this.db
+      .update(schema.tasks)
+      .set({
+        archivedAt: archived ? new Date() : null,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(eq(schema.tasks.id, id), eq(schema.tasks.projectId, projectId)),
+      )
+      .returning();
+
+    if (!task) {
+      throw new NotFoundException('Tarefa não encontrada.');
+    }
+
+    return { ...task, labels: await this.findTaskLabels(task.id) };
   }
 
   async completeAll(userId: string, projectId: string, columnId: string) {
@@ -291,7 +334,9 @@ export class TasksService {
       }
       if (
         columnId === 'completed' ||
-        !project.columns.some((column) => column.id === columnId)
+        !project.columns.some(
+          (column) => column.id === columnId && !column.archivedAt,
+        )
       ) {
         throw new BadRequestException('A coluna selecionada não é válida.');
       }
@@ -307,6 +352,7 @@ export class TasksService {
           and(
             eq(schema.tasks.projectId, projectId),
             eq(schema.tasks.status, columnId),
+            isNull(schema.tasks.archivedAt),
           ),
         )
         .orderBy(asc(schema.tasks.position))
@@ -546,10 +592,6 @@ export class TasksService {
     const project = await this.ensureProjectAccess(userId, projectId);
     await this.validateDescriptionLength(project.userId, dto.description);
 
-    if (dto.status && !project.columns.some((column) => column.id === dto.status)) {
-      throw new BadRequestException('A coluna selecionada não existe neste projeto.');
-    }
-
     const task = await this.db.transaction(async (tx) => {
       const [existingTask] = await tx
         .select()
@@ -564,6 +606,20 @@ export class TasksService {
 
       if (!existingTask) {
         throw new NotFoundException('Tarefa não encontrada');
+      }
+
+      if (dto.status) {
+        const targetColumn = project.columns.find(
+          (column) => column.id === dto.status,
+        );
+        if (
+          !targetColumn ||
+          (targetColumn.archivedAt && targetColumn.id !== existingTask.status)
+        ) {
+          throw new BadRequestException(
+            'A coluna selecionada não existe neste projeto.',
+          );
+        }
       }
 
       let expectedUpdatedAt: Date | undefined;

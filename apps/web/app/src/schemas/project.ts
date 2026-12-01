@@ -24,6 +24,7 @@ export const projectColumnSchema = z.object({
   isCustom: z.boolean(),
   iconOptionId: z.string().optional(),
   colorOptionId: z.string().optional(),
+  archivedAt: z.coerce.date().nullable().optional(),
 });
 
 export const updateProjectSchema = createProjectSchema.partial();

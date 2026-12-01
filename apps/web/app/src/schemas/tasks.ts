@@ -44,6 +44,7 @@ export const taskSchema = z.object({
     status: z.string(),
     priority: z.enum(['low', 'medium', 'high']),
     dueDate: z.coerce.date().nullable(),
+    archivedAt: z.coerce.date().nullable(),
     projectId: z.string(),
     labels: z.array(projectLabelSchema).default([]),
     createdAt: z.coerce.date(),

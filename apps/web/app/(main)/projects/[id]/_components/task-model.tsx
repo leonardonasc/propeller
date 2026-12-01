@@ -116,12 +116,13 @@ interface TaskModalProps {
     plan: TaskPlan;
     onTaskUpdated: (task: Task) => void;
     columns: ProjectColumn[];
+    initialColumnId: string;
     projectLabels: ProjectLabel[];
     task?: Task | null
 }
 const initialForm: TaskFormData = { title: "", description: "", priority: "low", status: "todo", dueDate: null }
 
-export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete, plan, onTaskUpdated, columns, projectLabels, task }: TaskModalProps) {
+export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete, plan, onTaskUpdated, columns, initialColumnId, projectLabels, task }: TaskModalProps) {
     const [form, setForm] = useState<TaskFormData>(initialForm)
     const [savedDescription, setSavedDescription] = useState("")
     const [descriptionBaseUpdatedAt, setDescriptionBaseUpdatedAt] = useState<string | null>(null)
@@ -162,11 +163,11 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
             initializedTaskKey.current = null
             return
         }
-        const currentTaskKey = `${descriptionDraftKey ?? "no-user"}:${commentDraftKey ?? "no-comment"}:${projectId}:${task?.id ?? "new"}`
+        const currentTaskKey = `${descriptionDraftKey ?? "no-user"}:${commentDraftKey ?? "no-comment"}:${projectId}:${task?.id ?? "new"}:${initialColumnId}`
         if (initializedTaskKey.current === currentTaskKey) return
         initializedTaskKey.current = currentTaskKey
         const currentDescription = task?.description ?? ""
-        setForm(task ? { title: task.title, description: currentDescription, status: task.status, priority: task.priority, dueDate: task.dueDate } : { ...initialForm, status: columns[0]?.id ?? "todo" })
+        setForm(task ? { title: task.title, description: currentDescription, status: task.status, priority: task.priority, dueDate: task.dueDate } : { ...initialForm, status: initialColumnId || columns[0]?.id || "todo" })
         setSavedDescription(currentDescription)
         setDescriptionBaseUpdatedAt(task?.updatedAt.toISOString() ?? null)
         setDescriptionDraft(currentDescription)
@@ -237,7 +238,7 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
             setLoadingActivities(true)
             getTaskActivities(projectId, task.id).then(setActivities).catch(() => toast.error("Não foi possível carregar o histórico de atividades.")).finally(() => setLoadingActivities(false))
         }
-    }, [open, task, projectId, columns, descriptionDraftKey, commentDraftKey])
+    }, [open, task, projectId, columns, initialColumnId, descriptionDraftKey, commentDraftKey])
 
     if (!open) return null
     const timelineEntries: TimelineEntry[] = [

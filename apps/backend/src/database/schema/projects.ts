@@ -11,6 +11,7 @@ export type ProjectColumn = {
     isCustom: boolean;
     iconOptionId?: string;
     colorOptionId?: string;
+    archivedAt?: string | null;
 };
 
 export const DEFAULT_PROJECT_COLUMNS: ProjectColumn[] = [

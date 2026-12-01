@@ -204,6 +204,13 @@
       "when": 1796098778042,
       "tag": "0030_project_label_text_color",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796151671093,
+      "tag": "0031_task_archiving",
+      "breakpoints": true
     }
   ]
 }

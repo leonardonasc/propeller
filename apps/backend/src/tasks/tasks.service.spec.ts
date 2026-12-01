@@ -198,6 +198,37 @@ describe('TasksService task validation and activity tracking', () => {
     });
   });
 
+  it('archives and restores a task without changing its column or position', async () => {
+    const { service, updatedValues } = createService('free');
+
+    await service.setArchived('user', 'project', 'task', true);
+    const archivedValues = updatedValues();
+    expect(archivedValues?.archivedAt).toBeInstanceOf(Date);
+    expect(archivedValues?.updatedAt).toBeInstanceOf(Date);
+    expect(updatedValues()).not.toHaveProperty('status');
+    expect(updatedValues()).not.toHaveProperty('position');
+
+    await service.setArchived('user', 'project', 'task', false);
+    expect(updatedValues()?.archivedAt).toBeNull();
+    expect(updatedValues()?.updatedAt).toBeInstanceOf(Date);
+  });
+
+  it('rejects task archiving without project access or a boolean state', async () => {
+    const { service: inaccessibleService, updatedValues } = createService(
+      'free',
+      { project: false },
+    );
+    await expect(
+      inaccessibleService.setArchived('other-user', 'project', 'task', true),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(updatedValues()).toBeUndefined();
+
+    const { service } = createService('free');
+    await expect(
+      service.setArchived('user', 'project', 'task', 'true'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('lists activities only after checking task access', async () => {
     const { service, activities, taskLookups } = createService('free');
     await service.create('user', 'project', { title: 'Created task' });

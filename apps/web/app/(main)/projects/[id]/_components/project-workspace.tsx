@@ -11,15 +11,17 @@ import {
     createTask,
     deleteTask,
     getTasks,
+    setTaskArchived,
     taskQueryKey,
     updateTask,
     completeAllTasks,
     undoCompleteAllTasks,
 } from "../../../../src/services/tasks";
 import {
+    Archive,
+    ArchiveRestore,
     CheckCheck,
     ChevronLeft,
-    ChevronRight,
     Circle,
     CircleCheck,
     Clock3,
@@ -51,7 +53,7 @@ import {
 } from "@dnd-kit/core";
 import {
     SortableContext,
-    rectSortingStrategy,
+    horizontalListSortingStrategy,
     verticalListSortingStrategy,
     useSortable,
 } from "@dnd-kit/sortable";
@@ -64,6 +66,7 @@ import {
     getProjectColumnOptions,
     reorderProjectColumns,
     renameProjectColumn,
+    setProjectColumnArchived,
     updateProject,
 } from "../../../../src/services/projects-client";
 import { showProjectDeletionToast } from "../../_components/project-deletion-toast";
@@ -126,13 +129,7 @@ const columnStyles: Record<string, Pick<ColumnView, "icon" | "color">> = {
 interface TaskColumnProps {
     column: ColumnView;
     children: (reorderControls: ReactNode) => ReactNode;
-    isActiveOnMobile: boolean;
-    showReorderControls: boolean;
     isSortable: boolean;
-    canMoveLeft: boolean;
-    canMoveRight: boolean;
-    onMoveLeft: () => void;
-    onMoveRight: () => void;
 }
 
 type ColumnEditFocus = "name" | "icon" | "color";
@@ -140,7 +137,16 @@ type ColumnEditFocus = "name" | "icon" | "color";
 interface ColumnActionsMenuProps {
     columnId: string;
     columnName: string;
+    filterControl: ReactNode;
+    canManage: boolean;
     canDelete: boolean;
+    canArchive: boolean;
+    canAddTask: boolean;
+    canCompleteAll: boolean;
+    isCompletingAll: boolean;
+    onAddTask: () => void;
+    onCompleteAll: () => void;
+    onArchive: () => void;
     onEdit: (focus: ColumnEditFocus) => void;
     onDelete: () => void;
 }
@@ -148,7 +154,16 @@ interface ColumnActionsMenuProps {
 function ColumnActionsMenu({
     columnId,
     columnName,
+    filterControl,
+    canManage,
     canDelete,
+    canArchive,
+    canAddTask,
+    canCompleteAll,
+    isCompletingAll,
+    onAddTask,
+    onCompleteAll,
+    onArchive,
     onEdit,
     onDelete,
 }: ColumnActionsMenuProps) {
@@ -161,6 +176,12 @@ function ColumnActionsMenu({
 
         function handlePointerDown(event: PointerEvent) {
             if (
+                event.target instanceof Element &&
+                event.target.closest("[data-kanban-filter-modal]")
+            ) {
+                return;
+            }
+            if (
                 event.target instanceof Node &&
                 !menuRef.current?.contains(event.target)
             ) {
@@ -170,6 +191,7 @@ function ColumnActionsMenu({
 
         function handleKeyDown(event: KeyboardEvent) {
             if (event.key === "Escape") {
+                if (document.querySelector("[data-kanban-filter-modal]")) return;
                 setIsOpen(false);
                 triggerRef.current?.focus();
             }
@@ -194,6 +216,7 @@ function ColumnActionsMenu({
                 ref={triggerRef}
                 type="button"
                 aria-label={`Ações da coluna ${columnName}`}
+                aria-haspopup="menu"
                 aria-expanded={isOpen}
                 aria-controls={`column-actions-${columnId}`}
                 onClick={() => setIsOpen((open) => !open)}
@@ -204,34 +227,82 @@ function ColumnActionsMenu({
             {isOpen && (
                 <div
                     id={`column-actions-${columnId}`}
-                    className="absolute right-0 top-full z-[80] mt-1 min-w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl"
+                    role="menu"
+                    className="absolute right-0 top-full z-[80] mt-1 min-w-52 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl"
                 >
-                    <button
-                        type="button"
-                        onClick={() => selectAction(() => onEdit("name"))}
-                        className="block w-full rounded-md px-3 py-2 text-left text-sm transition hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
-                    >
-                        Editar nome
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => selectAction(() => onEdit("icon"))}
-                        className="block w-full rounded-md px-3 py-2 text-left text-sm transition hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
-                    >
-                        Alterar ícone
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => selectAction(() => onEdit("color"))}
-                        className="block w-full rounded-md px-3 py-2 text-left text-sm transition hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
-                    >
-                        Alterar cor do ícone
-                    </button>
+                    <div className="px-1 py-1">{filterControl}</div>
+                    {canAddTask && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => selectAction(onAddTask)}
+                            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
+                        >
+                            <Plus size={14} aria-hidden="true" />
+                            Adicionar tarefa
+                        </button>
+                    )}
+                    {canCompleteAll && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => selectAction(onCompleteAll)}
+                            disabled={isCompletingAll}
+                            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            <CheckCheck size={14} aria-hidden="true" />
+                            Concluir todas as tarefas
+                        </button>
+                    )}
+                    {canManage && canArchive && (
+                        <>
+                            <div className="my-1 border-t border-border" />
+                            <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => selectAction(onArchive)}
+                                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
+                            >
+                                <Archive size={14} aria-hidden="true" />
+                                Arquivar coluna
+                            </button>
+                        </>
+                    )}
+                    {canManage && (
+                        <>
+                            <div className="my-1 border-t border-border" />
+                            <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => selectAction(() => onEdit("name"))}
+                                className="block w-full rounded-md px-3 py-2 text-left text-sm transition hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
+                            >
+                                Editar nome
+                            </button>
+                            <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => selectAction(() => onEdit("icon"))}
+                                className="block w-full rounded-md px-3 py-2 text-left text-sm transition hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
+                            >
+                                Alterar ícone
+                            </button>
+                            <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => selectAction(() => onEdit("color"))}
+                                className="block w-full rounded-md px-3 py-2 text-left text-sm transition hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
+                            >
+                                Alterar cor do ícone
+                            </button>
+                        </>
+                    )}
                     {canDelete && (
                         <>
                             <div className="my-1 border-t border-border" />
                             <button
                                 type="button"
+                                role="menuitem"
                                 onClick={() => selectAction(onDelete)}
                                 className="block w-full rounded-md px-3 py-2 text-left text-sm text-danger transition hover:bg-danger/10 focus-visible:bg-danger/10 focus-visible:outline-none"
                             >
@@ -831,13 +902,7 @@ function ColumnTaskFilterMenu({
 function TaskColumn({
     column,
     children,
-    isActiveOnMobile,
-    showReorderControls,
     isSortable,
-    canMoveLeft,
-    canMoveRight,
-    onMoveLeft,
-    onMoveRight,
 }: TaskColumnProps) {
     const {
         attributes,
@@ -852,38 +917,17 @@ function TaskColumn({
         disabled: !isSortable,
     });
 
-    const reorderControls = showReorderControls && (
-        <>
-            <button
-                type="button"
-                onClick={onMoveLeft}
-                disabled={!canMoveLeft}
-                aria-label={`Mover a coluna ${column.name} para a esquerda`}
-                className="rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:cursor-default disabled:opacity-40 md:hidden"
-            >
-                <ChevronLeft size={16} aria-hidden="true" />
-            </button>
-            <button
-                type="button"
-                onClick={onMoveRight}
-                disabled={!canMoveRight}
-                aria-label={`Mover a coluna ${column.name} para a direita`}
-                className="rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:cursor-default disabled:opacity-40 md:hidden"
-            >
-                <ChevronRight size={16} aria-hidden="true" />
-            </button>
+    const reorderControls = isSortable && (
             <button
                 type="button"
                 {...attributes}
                 {...listeners}
-                disabled={!isSortable}
                 aria-label={`Mover a coluna ${column.name}`}
                 title="Arraste para reordenar a coluna"
-                className="hidden rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:cursor-default disabled:opacity-40 md:inline-flex"
+                className="rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
             >
                 <GripVertical size={16} aria-hidden="true" />
             </button>
-        </>
     );
 
     return (
@@ -896,10 +940,9 @@ function TaskColumn({
                 transition,
             }}
             id={`column-panel-${column.id}`}
-            role="tabpanel"
-            aria-labelledby={`column-tab-${column.id}`}
-            tabIndex={0}
-            className={`${isActiveOnMobile ? "flex" : "hidden"} max-h-[420px] w-full shrink-0 min-h-0 min-w-0 flex-col rounded-xl border p-3 transition-colors md:h-full md:max-h-full md:w-auto md:flex-1 ${isOver
+            role="region"
+            aria-label={`Coluna ${column.name}`}
+            className={`flex h-full w-[min(88vw,22rem)] max-w-full shrink-0 min-h-0 min-w-0 flex-col rounded-xl border p-3 transition-colors md:w-[22rem] ${isOver
                 ? "border-primary/70 bg-primary/10"
                 : "border-border bg-card"
                 } ${isDragging ? "relative z-10 opacity-60" : ""} md:flex`}
@@ -933,6 +976,8 @@ export default function ProjectWorkspace({
     const [isMobileControlsOpen, setIsMobileControlsOpen] = useState(false);
     const mobileControlsRef = useRef<HTMLDivElement>(null);
     const mobileControlsTriggerRef = useRef<HTMLButtonElement>(null);
+    const [isArchiveMenuOpen, setIsArchiveMenuOpen] = useState(false);
+    const archiveMenuRef = useRef<HTMLDivElement>(null);
     const [selectedLabelIds, setSelectedLabelIds] = useState<string[]>([]);
     const [columnTaskFiltersByProject, setColumnTaskFiltersByProject] =
         useState<Record<string, Record<string, ColumnTaskFilters>>>({});
@@ -1037,6 +1082,29 @@ export default function ProjectWorkspace({
             document.removeEventListener("keydown", handleKeyDown);
         };
     }, [isMobileControlsOpen]);
+    useEffect(() => {
+        if (!isArchiveMenuOpen) return;
+
+        function handlePointerDown(event: PointerEvent) {
+            if (
+                event.target instanceof Node &&
+                !archiveMenuRef.current?.contains(event.target)
+            ) {
+                setIsArchiveMenuOpen(false);
+            }
+        }
+
+        function handleKeyDown(event: KeyboardEvent) {
+            if (event.key === "Escape") setIsArchiveMenuOpen(false);
+        }
+
+        document.addEventListener("pointerdown", handlePointerDown);
+        document.addEventListener("keydown", handleKeyDown);
+        return () => {
+            document.removeEventListener("pointerdown", handlePointerDown);
+            document.removeEventListener("keydown", handleKeyDown);
+        };
+    }, [isArchiveMenuOpen]);
     const tasks = taskQuery.data ?? [];
     function setTasks(updater: Task[] | ((previous: Task[]) => Task[])) {
         queryClient.setQueryData<Task[]>(taskQueryKey(project.id), (current) => {
@@ -1062,9 +1130,17 @@ export default function ProjectWorkspace({
     const [isMembersModalOpen, setIsMembersModalOpen] = useState(false);
     const [selectedProject, setSelectedProject] = useState<Project | null>(null);
     const [selectedTask, setSelectedTask] = useState<Task | null>(null);
+    const [newTaskColumnId, setNewTaskColumnId] = useState("todo");
+    const taskModalColumns = useMemo(
+        () =>
+            columns.filter(
+                (column) =>
+                    !column.archivedAt || column.id === selectedTask?.status,
+            ),
+        [columns, selectedTask?.status],
+    );
     const [error, setError] = useState<string | null>(null);
     const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
-    const [activeMobileColumn, setActiveMobileColumn] = useState<TaskStatus>("todo");
     const [pendingDelete, setPendingDelete] = useState<"task" | "project" | null>(null);
     const [columnToCompleteAll, setColumnToCompleteAll] = useState<string | null>(null);
     const [isCompletingAll, setIsCompletingAll] = useState(false);
@@ -1087,17 +1163,26 @@ export default function ProjectWorkspace({
         useSensor(KeyboardSensor),
     );
     const activeTask = tasks.find((task) => task.id === activeTaskId);
+    const activeTasks = useMemo(
+        () => tasks.filter((task) => !task.archivedAt),
+        [tasks],
+    );
+    const archivedTasks = useMemo(
+        () => tasks.filter((task) => task.archivedAt),
+        [tasks],
+    );
+    const archivedColumns = columns.filter((column) => column.archivedAt);
     const visibleColumns = columns.filter((column) =>
         taskView === "completed"
             ? column.id === "completed"
-            : column.id !== "completed",
+            : column.id !== "completed" && !column.archivedAt,
     );
     const tasksByStatus = useMemo(() => {
         const grouped: Record<string, Task[]> = Object.fromEntries(
             columns.map((column) => [column.id, []]),
         );
 
-        for (const task of tasks) {
+        for (const task of activeTasks) {
             (grouped[task.status] ??= []).push(task);
         }
 
@@ -1106,7 +1191,7 @@ export default function ProjectWorkspace({
         }
 
         return grouped;
-    }, [columns, tasks]);
+    }, [activeTasks, columns]);
     const filteredTasksByStatus = useMemo(() => {
         const filtered: Record<string, Task[]> = {};
         for (const column of columns) {
@@ -1118,7 +1203,17 @@ export default function ProjectWorkspace({
         }
         return filtered;
     }, [columnTaskFilters, columns, selectedLabelIds, tasksByStatus]);
+    const filteredArchivedTasks = useMemo(
+        () =>
+            filterAndSortColumnTasks(
+                archivedTasks,
+                DEFAULT_COLUMN_TASK_FILTERS,
+                selectedLabelIds,
+            ),
+        [archivedTasks, selectedLabelIds],
+    );
     const completedTaskCount = filteredTasksByStatus.completed?.length ?? 0;
+    const archivedTaskCount = filteredArchivedTasks.length;
     const completingColumn = columns.find((column) => column.id === columnToCompleteAll);
     const completingTaskCount = columnToCompleteAll
         ? tasksByStatus[columnToCompleteAll]?.length ?? 0
@@ -1141,6 +1236,46 @@ export default function ProjectWorkspace({
             setTasks(previousTasks);
             void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
             toast.error("Não foi possível atualizar o status da tarefa.");
+        }
+    }
+
+    async function changeTaskArchivedState(task: Task, archived: boolean) {
+        const previousTasks = tasks;
+        const archivedAt = archived ? new Date() : null;
+        setTasks((items) =>
+            items.map((item) =>
+                item.id === task.id
+                    ? { ...item, archivedAt, updatedAt: new Date() }
+                    : item,
+            ),
+        );
+
+        try {
+            const updatedTask = await setTaskArchived(
+                project.id,
+                task.id,
+                archived,
+            );
+            setTasks((items) =>
+                items.map((item) =>
+                    item.id === updatedTask.id ? updatedTask : item,
+                ),
+            );
+            toast.success(
+                archived ? "Tarefa arquivada." : "Tarefa restaurada.",
+            );
+        } catch (error) {
+            setTasks(previousTasks);
+            void queryClient.invalidateQueries({
+                queryKey: taskQueryKey(project.id),
+            });
+            toast.error(
+                error instanceof Error
+                    ? error.message
+                    : archived
+                      ? "Não foi possível arquivar a tarefa."
+                      : "Não foi possível restaurar a tarefa.",
+            );
         }
     }
 
@@ -1224,17 +1359,20 @@ export default function ProjectWorkspace({
     function selectTaskView(view: "board" | "completed") {
         setTaskView(view);
         setIsMobileControlsOpen(false);
-        setActiveMobileColumn(
-            view === "completed"
-                ? "completed"
-                : columns.find((column) => column.id !== "completed")?.id ?? "todo",
-        );
+        setIsArchiveMenuOpen(false);
     }
 
-    function openCreateModal() {
+    function openCreateModal(columnId?: string) {
         setSelectedTask(null);
         setSelectedProject(null);
         setError(null);
+        setNewTaskColumnId(
+            columnId ??
+                columns.find(
+                    (column) => column.id !== "completed" && !column.archivedAt,
+                )?.id ??
+                "todo",
+        );
         setActiveModal("task");
     }
 
@@ -1299,7 +1437,6 @@ export default function ProjectWorkspace({
                     )
                     : [...current.columns, column],
             }));
-            if (!columnEditor.id) setActiveMobileColumn(column.id);
             setColumnEditor(null);
             toast.success(columnEditor.id ? "Coluna renomeada." : "Coluna adicionada.");
         } catch (error) {
@@ -1316,17 +1453,42 @@ export default function ProjectWorkspace({
         try {
             const columns = await deleteProjectColumn(project.id, columnToDelete.id);
             setCurrentProject((current) => ({ ...current, columns }));
-            if (activeMobileColumn === columnToDelete.id) {
-                setActiveMobileColumn(
-                    columns.find((column) => column.id !== "completed")?.id ?? "todo",
-                );
-            }
             setColumnToDelete(null);
             toast.success("Coluna excluída.");
         } catch (error) {
             toast.error(error instanceof Error ? error.message : "Não foi possível excluir a coluna.");
         } finally {
             setIsDeletingColumn(false);
+        }
+    }
+
+    async function changeColumnArchivedState(
+        column: ColumnView,
+        archived: boolean,
+    ) {
+        try {
+            const updatedColumn = await setProjectColumnArchived(
+                project.id,
+                column.id,
+                archived,
+            );
+            setCurrentProject((current) => ({
+                ...current,
+                columns: current.columns.map((item) =>
+                    item.id === updatedColumn.id ? updatedColumn : item,
+                ),
+            }));
+            toast.success(
+                archived ? "Coluna arquivada." : "Coluna restaurada.",
+            );
+        } catch (error) {
+            toast.error(
+                error instanceof Error
+                    ? error.message
+                    : archived
+                      ? "Não foi possível arquivar a coluna."
+                      : "Não foi possível restaurar a coluna.",
+            );
         }
     }
 
@@ -1401,24 +1563,6 @@ export default function ProjectWorkspace({
         } finally {
             setIsReorderingColumns(false);
         }
-    }
-
-    function moveColumn(columnId: string, offset: -1 | 1) {
-        const orderedColumnIds = visibleColumns.map((column) => column.id);
-        const currentIndex = orderedColumnIds.indexOf(columnId);
-        const nextIndex = currentIndex + offset;
-        if (
-            currentIndex < 0 ||
-            nextIndex < 0 ||
-            nextIndex >= orderedColumnIds.length
-        ) {
-            return;
-        }
-
-        const [column] = orderedColumnIds.splice(currentIndex, 1);
-        if (!column) return;
-        orderedColumnIds.splice(nextIndex, 0, column);
-        void saveColumnOrder(orderedColumnIds);
     }
 
     function handleDragStart(event: DragStartEvent) {
@@ -1725,7 +1869,7 @@ export default function ProjectWorkspace({
 
     return (
         <div className="flex min-h-0 flex-col gap-3 text-foreground md:h-[calc(100dvh-3.25rem)]">
-            <header className="flex min-h-10 shrink-0 items-center justify-between gap-2 border-b border-border/80 pb-2">
+            <header className="flex min-h-10 shrink-0 items-center justify-between gap-1 border-b border-border/80 pb-2">
                 <div className="flex min-w-0 items-center gap-1.5">
                     <Link
                         href="/projects"
@@ -1742,17 +1886,64 @@ export default function ProjectWorkspace({
                         {currentProject.name}
                     </h1>
                 </div>
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex shrink-0 items-center gap-0.5 md:gap-1">
                     {taskQuery.isFetching && !taskQuery.isPending && (
                         <span
                             role="status"
                             aria-label="Atualizando tarefas"
                             title="Atualizando tarefas"
-                            className="grid size-9 place-items-center text-muted-foreground"
+                            className="grid size-5 place-items-center text-muted-foreground"
                         >
                             <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
                         </span>
                     )}
+                    <div ref={archiveMenuRef} className="relative">
+                        <button
+                            type="button"
+                            aria-label="Itens arquivados"
+                            aria-haspopup="menu"
+                            aria-expanded={isArchiveMenuOpen}
+                            aria-controls={`project-archive-menu-${project.id}`}
+                            title="Itens arquivados"
+                            onClick={() =>
+                                setIsArchiveMenuOpen((isOpen) => !isOpen)
+                            }
+                            className="grid size-8 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground md:size-10"
+                        >
+                            <Archive size={16} aria-hidden="true" />
+                        </button>
+                        {isArchiveMenuOpen && (
+                            <div
+                                id={`project-archive-menu-${project.id}`}
+                                role="menu"
+                                className="absolute right-0 top-full z-[80] mt-2 w-60 rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-xl"
+                            >
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => selectTaskView("completed")}
+                                    className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition hover:bg-secondary"
+                                >
+                                    <span className="flex items-center gap-2">
+                                        <ArchiveRestore size={15} aria-hidden="true" />
+                                        Tarefas e colunas
+                                    </span>
+                                    <span className="rounded bg-secondary px-1.5 py-0.5 text-xs">
+                                        {archivedTaskCount + archivedColumns.length}
+                                    </span>
+                                </button>
+                                <Link
+                                    role="menuitem"
+                                    href="/projects?archived=true"
+                                    onClick={() => setIsArchiveMenuOpen(false)}
+                                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm transition hover:bg-secondary"
+                                >
+                                    <Archive size={15} aria-hidden="true" />
+                                    Projetos arquivados
+                                </Link>
+                            </div>
+                        )}
+                    </div>
                     <NotificationCenter />
                     {isOwner && (
                         <button
@@ -1760,7 +1951,7 @@ export default function ProjectWorkspace({
                             onClick={() => setIsLabelsModalOpen(true)}
                             aria-label="Gerenciar etiquetas do projeto"
                             title="Etiquetas do projeto"
-                            className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground md:size-10"
+                            className="grid size-8 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground md:size-10"
                         >
                             <Tag size={16} aria-hidden="true" />
                         </button>
@@ -1771,7 +1962,7 @@ export default function ProjectWorkspace({
                             onClick={() => setIsMembersModalOpen(true)}
                             aria-label="Gerenciar membros do projeto"
                             title="Membros do projeto"
-                            className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground md:size-10"
+                            className="grid size-8 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground md:size-10"
                         >
                             <Users size={16} aria-hidden="true" />
                         </button>
@@ -1782,18 +1973,18 @@ export default function ProjectWorkspace({
                             onClick={() => openEditProjectModal(currentProject)}
                             aria-label="Editar projeto"
                             title="Editar projeto"
-                            className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground md:size-10"
+                            className="grid size-8 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground md:size-10"
                         >
                             <Settings size={16} aria-hidden="true" />
                         </button>
                     )}
                     <button
                         type="button"
-                        onClick={openCreateModal}
+                        onClick={() => openCreateModal()}
                         disabled={taskQuery.isPending}
                         aria-label="Nova tarefa"
                         title="Nova tarefa"
-                        className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground shadow-md shadow-primary/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60 md:size-10"
+                        className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground shadow-md shadow-primary/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60 md:size-10"
                     >
                         <Plus size={17} aria-hidden="true" />
                     </button>
@@ -1905,33 +2096,6 @@ export default function ProjectWorkspace({
                             </button>
                         </div>
                     )}
-                    <div role="tablist" aria-label="Colunas do quadro" className="mb-4 flex gap-2 overflow-x-auto md:hidden">
-                        {visibleColumns.map((column) => {
-                            const Icon = column.icon;
-                            const isSelected = activeMobileColumn === column.id;
-                            const count = filteredTasksByStatus[column.id]?.length ?? 0;
-
-                            return (
-                                <button
-                                    key={column.id}
-                                    id={`column-tab-${column.id}`}
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={isSelected}
-                                    aria-controls={`column-panel-${column.id}`}
-                                    onClick={() => setActiveMobileColumn(column.id)}
-                                    className={`flex min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 py-2.5 text-xs font-medium transition ${isSelected
-                                        ? "border-primary/50 bg-primary/10 text-foreground"
-                                        : "border-border bg-card text-muted-foreground hover:bg-secondary"
-                                        } shrink-0`}
-                                >
-                                    <Icon size={14} style={{ color: column.color }} />
-                                    <span className="truncate">{column.name}</span>
-                                    <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px]">{count}</span>
-                                </button>
-                            );
-                        })}
-                    </div>
                     <DndContext
                         id="project-workspace-dnd"
                         sensors={sensors}
@@ -1944,9 +2108,9 @@ export default function ProjectWorkspace({
                             items={visibleColumns.map(
                                 (column) => `${COLUMN_DND_ID_PREFIX}${column.id}`,
                             )}
-                            strategy={rectSortingStrategy}
+                            strategy={horizontalListSortingStrategy}
                         >
-                        <div className="grid min-w-0 grid-cols-1 items-start gap-5 pb-2 md:flex md:min-h-0 md:flex-1 md:items-stretch md:gap-5">
+                        <div className="flex h-[min(68dvh,42rem)] min-h-[22rem] min-w-0 flex-1 items-stretch gap-4 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-3 md:min-h-0 md:gap-5">
                             {visibleColumns.map((column) => {
                                 const Icon = column.icon;
                                 const columnTasks = filteredTasksByStatus[column.id] ?? [];
@@ -1961,22 +2125,17 @@ export default function ProjectWorkspace({
                                 return <TaskColumn
                                     key={column.id}
                                     column={column}
-                                    isActiveOnMobile={activeMobileColumn === column.id}
-                                    showReorderControls={isOwner && taskView === "board" && visibleColumns.length > 1}
                                     isSortable={isOwner && taskView === "board" && visibleColumns.length > 1 && !isReorderingColumns}
-                                    canMoveLeft={taskView === "board" && visibleColumns.indexOf(column) > 0 && !isReorderingColumns}
-                                    canMoveRight={taskView === "board" && visibleColumns.indexOf(column) < visibleColumns.length - 1 && !isReorderingColumns}
-                                    onMoveLeft={() => moveColumn(column.id, -1)}
-                                    onMoveRight={() => moveColumn(column.id, 1)}
                                 >
                             {(reorderControls) => (
                                 <>
                             {/* Column header */}
                             <div className="relative z-30 mb-4 flex items-center justify-between gap-2 px-1 py-1">
-                                <div className="flex items-center gap-2.5">
+                                <div className="flex min-w-0 items-center gap-2">
+                                    {reorderControls}
                                     <Icon size={17} style={{ color: column.color }} />
 
-                                    <h2 className="text-sm font-semibold text-card-foreground">
+                                    <h2 className="min-w-0 truncate text-sm font-semibold text-card-foreground">
                                         {column.name}
                                     </h2>
 
@@ -1985,54 +2144,47 @@ export default function ProjectWorkspace({
                                     </span>
                                 </div>
                                 <div className="flex shrink-0 items-center gap-1">
-                                    <ColumnTaskFilterMenu
+                                    <ColumnActionsMenu
                                         columnId={column.id}
                                         columnName={column.name}
-                                        labels={projectLabels}
-                                        filters={columnFilters}
-                                        isLabelsLoading={projectLabelsQuery.isPending}
-                                        isLabelsError={projectLabelsQuery.isError}
-                                        onChange={(filters) =>
-                                            updateColumnTaskFilters(column.id, filters)
+                                        filterControl={
+                                            <ColumnTaskFilterMenu
+                                                columnId={column.id}
+                                                columnName={column.name}
+                                                labels={projectLabels}
+                                                filters={columnFilters}
+                                                isLabelsLoading={projectLabelsQuery.isPending}
+                                                isLabelsError={projectLabelsQuery.isError}
+                                                onChange={(filters) =>
+                                                    updateColumnTaskFilters(column.id, filters)
+                                                }
+                                                onClear={() =>
+                                                    updateColumnTaskFilters(
+                                                        column.id,
+                                                        DEFAULT_COLUMN_TASK_FILTERS,
+                                                    )
+                                                }
+                                                onRetryLabels={() =>
+                                                    void projectLabelsQuery.refetch()
+                                                }
+                                            />
                                         }
-                                        onClear={() =>
-                                            updateColumnTaskFilters(
-                                                column.id,
-                                                DEFAULT_COLUMN_TASK_FILTERS,
-                                            )
+                                        canManage={isOwner}
+                                        canDelete={isOwner && column.isCustom}
+                                        canArchive={column.isCustom && column.id !== "completed"}
+                                        canAddTask={taskView === "board"}
+                                        canCompleteAll={
+                                            taskView === "board" &&
+                                            column.id !== "completed" &&
+                                            columnTasks.length > 0
                                         }
-                                        onRetryLabels={() =>
-                                            void projectLabelsQuery.refetch()
-                                        }
-                                    />
-                                    {taskView === "board" && columnTasks.length > 0 && (
-                                        <button
-                                            type="button"
-                                            onClick={() => setColumnToCompleteAll(column.id)}
-                                            disabled={isCompletingAll || taskQuery.isPending}
-                                            aria-label={`Concluir todas as tarefas em ${column.name}`}
-                                            title="Concluir todas as tarefas desta coluna"
-                                            className="rounded-lg border border-border p-1.5 text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
-                                        >
-                                            <CheckCheck size={14} aria-hidden="true" />
-                                        </button>
-                                    )}
-                                    <button
-                                        type="button"
-                                        onClick={openCreateModal}
-                                        aria-label={`Adicionar tarefa em ${column.name}`}
-                                        className="rounded-lg border border-border p-1.5 text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground"
-                                    >
-                                        <Plus size={16} />
-                                    </button>
-                                    {isOwner && <ColumnActionsMenu
-                                        columnId={column.id}
-                                        columnName={column.name}
-                                        canDelete={column.isCustom}
+                                        isCompletingAll={isCompletingAll || taskQuery.isPending}
+                                        onAddTask={() => openCreateModal(column.id)}
+                                        onCompleteAll={() => setColumnToCompleteAll(column.id)}
+                                        onArchive={() => void changeColumnArchivedState(column, true)}
                                         onEdit={(focus) => editColumn(column, focus)}
                                         onDelete={() => setColumnToDelete(column)}
-                                    />}
-                                    {reorderControls}
+                                    />
                                 </div>
                             </div>
 
@@ -2050,6 +2202,7 @@ export default function ProjectWorkspace({
                                                 onEdit={openEditModal}
                                                 onComplete={taskView === "board" ? (item) => void changeTaskStatus(item, "completed") : undefined}
                                                 onReopen={taskView === "completed" ? (item) => void changeTaskStatus(item, "todo") : undefined}
+                                                onArchive={(item) => void changeTaskArchivedState(item, true)}
                                                 disableDrag={disableTaskDrag}
                                             />
                                         ))
@@ -2066,19 +2219,105 @@ export default function ProjectWorkspace({
                                     )}
                                 </div>
                             </SortableContext>
-
-                            <button
-                                type="button"
-                                onClick={openCreateModal}
-                                className="mt-3 flex w-full shrink-0 items-center gap-2 rounded-lg border border-dashed border-border px-3 py-2.5 text-sm font-medium text-muted-foreground transition hover:border-primary/60 hover:bg-primary/5 hover:text-primary"
-                            >
-                                <Plus size={15} />
-                                Adicionar tarefa
-                            </button>
                                 </>
                             )}
                         </TaskColumn>;
                             })}
+                            {taskView === "completed" && (
+                                <section
+                                    aria-label="Tarefas e colunas arquivadas"
+                                    className="flex h-full w-[min(88vw,22rem)] max-w-full shrink-0 min-h-0 min-w-0 flex-col rounded-xl border border-border bg-card p-3"
+                                >
+                                    <div className="mb-3 flex items-center justify-between gap-2 px-1 py-1">
+                                        <h2 className="flex items-center gap-2 text-sm font-semibold">
+                                            <Archive size={16} aria-hidden="true" />
+                                            Arquivados
+                                        </h2>
+                                        <span className="rounded-md bg-secondary px-2 py-0.5 text-xs text-muted-foreground">
+                                            {archivedTaskCount + archivedColumns.length}
+                                        </span>
+                                    </div>
+                                    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+                                        {filteredArchivedTasks.map((task) => (
+                                            <div key={task.id} className="space-y-1">
+                                                <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                                                    Tarefa arquivada · {columns.find((column) => column.id === task.status)?.name ?? "Coluna removida"}
+                                                </p>
+                                                <TaskCard
+                                                    task={task}
+                                                    onEdit={openEditModal}
+                                                    onRestore={(item) => void changeTaskArchivedState(item, false)}
+                                                    compact
+                                                    disableDrag
+                                                />
+                                            </div>
+                                        ))}
+                                        {archivedColumns.map((column) => {
+                                            const Icon = column.icon;
+                                            const columnTasks =
+                                                filteredTasksByStatus[column.id] ?? [];
+                                            return (
+                                                <section
+                                                    key={column.id}
+                                                    className="space-y-2 rounded-lg border border-border/70 p-2"
+                                                >
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <h3 className="flex min-w-0 items-center gap-1.5 text-xs font-semibold">
+                                                            <Icon
+                                                                size={14}
+                                                                style={{ color: column.color }}
+                                                                aria-hidden="true"
+                                                            />
+                                                            <span className="truncate">{column.name}</span>
+                                                            <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                                                {columnTasks.length}
+                                                            </span>
+                                                        </h3>
+                                                        {isOwner && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => void changeColumnArchivedState(column, false)}
+                                                                aria-label={`Restaurar coluna ${column.name}`}
+                                                                title="Restaurar coluna"
+                                                                className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground transition hover:bg-secondary hover:text-foreground"
+                                                            >
+                                                                <ArchiveRestore size={15} aria-hidden="true" />
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                    {columnTasks.length > 0 ? (
+                                                        columnTasks.map((task) => (
+                                                            <TaskCard
+                                                                key={task.id}
+                                                                task={task}
+                                                                onEdit={openEditModal}
+                                                                onComplete={(item) => void changeTaskStatus(item, "completed")}
+                                                                onArchive={(item) => void changeTaskArchivedState(item, true)}
+                                                                compact
+                                                                disableDrag
+                                                            />
+                                                        ))
+                                                    ) : (
+                                                        <p className="px-1 py-2 text-xs text-muted-foreground">
+                                                            {tasksByStatus[column.id]?.length
+                                                                ? "Nenhuma tarefa corresponde aos filtros atuais."
+                                                                : "Esta coluna não possui tarefas."}
+                                                        </p>
+                                                    )}
+                                                </section>
+                                            );
+                                        })}
+                                        {filteredArchivedTasks.length === 0 &&
+                                            archivedColumns.length === 0 && (
+                                                <p className="px-2 py-6 text-center text-xs text-muted-foreground">
+                                                    {archivedTasks.length > 0
+                                                        ? "Nenhuma tarefa arquivada corresponde aos filtros."
+                                                        : "Não há itens arquivados."}
+                                                </p>
+                                            )}
+                                    </div>
+                                </section>
+                            )}
                             {isOwner && taskView === "board" && (
                         <button
                             type="button"
@@ -2091,7 +2330,7 @@ export default function ProjectWorkspace({
                             })}
                             disabled={freeColumnLimitReached}
                             title={freeColumnLimitReached ? "O plano Free permite uma coluna personalizada por projeto" : undefined}
-                            className="flex min-h-40 w-full shrink-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-card/40 px-5 text-center text-sm text-muted-foreground transition hover:border-primary/60 hover:bg-primary/5 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 md:h-full md:min-h-0 md:max-h-full md:w-auto md:flex-1 md:min-w-0"
+                            className="flex h-full w-[min(88vw,22rem)] max-w-full shrink-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-card/40 px-5 text-center text-sm text-muted-foreground transition hover:border-primary/60 hover:bg-primary/5 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 md:w-[22rem]"
                         >
                             <span className="grid size-10 place-items-center rounded-full border border-current/20">
                                 <Plus size={18} />
@@ -2123,7 +2362,8 @@ export default function ProjectWorkspace({
                 open={activeModal === "task"}
                 projectId={project.id}
                 plan={isPremium ? "premium" : "free"}
-                columns={currentProject.columns}
+                columns={taskModalColumns}
+                initialColumnId={newTaskColumnId}
                 projectLabels={projectLabels}
                 task={selectedTask}
                 onClose={closeModal}

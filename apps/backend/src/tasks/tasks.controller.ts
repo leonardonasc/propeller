@@ -8,6 +8,7 @@ import { TasksService } from './tasks.service.js';
 import { CreateTaskDto } from './dto/create-task.dto.js';
 import { UpdateTaskDto } from './dto/update-task.dto.js';
 import { UndoCompleteAllTasksDto } from './dto/undo-complete-all-tasks.dto.js';
+import { ArchiveTaskDto } from './dto/archive-task.dto.js';
 
 class CreateTaskCommentDto {
   @ApiProperty({ example: 'Vou revisar essa tarefa ainda hoje.' })
@@ -161,6 +162,22 @@ export class TasksController {
       projectId,
       id,
       updateTaskDto,
+    );
+  }
+
+  @Patch(':id/archive')
+  @ApiOperation({ summary: 'Arquivar ou restaurar tarefa' })
+  setArchived(
+    @Session() session: UserSession,
+    @Param('projectId') projectId: string,
+    @Param('id') id: string,
+    @Body() dto: ArchiveTaskDto,
+  ) {
+    return this.tasksService.setArchived(
+      session.user.id,
+      projectId,
+      id,
+      dto.archived,
     );
   }
 

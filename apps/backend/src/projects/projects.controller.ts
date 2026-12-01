@@ -15,6 +15,7 @@ import {
 import { ProjectsService } from './projects.service.js';
 import { CreateProjectDto } from './dto/create-project.dto.js';
 import { ProjectColumnDto } from './dto/project-column.dto.js';
+import { ArchiveProjectColumnDto } from './dto/archive-project-column.dto.js';
 import { ReorderProjectColumnsDto } from './dto/reorder-project-columns.dto.js';
 import { UpdateProjectDto } from './dto/update-project.dto.js';
 import { ReorderProjectsDto } from './dto/reorder-projects.dto.js';
@@ -268,6 +269,22 @@ export class ProjectsController {
       id,
       columnId,
       dto,
+    );
+  }
+
+  @Patch(':id/columns/:columnId/archive')
+  @ApiOperation({ summary: 'Arquivar ou restaurar coluna personalizada' })
+  setColumnArchived(
+    @Session() session: UserSession,
+    @Param('id') id: string,
+    @Param('columnId') columnId: string,
+    @Body() dto: ArchiveProjectColumnDto,
+  ) {
+    return this.projectsService.setColumnArchived(
+      session.user.id,
+      id,
+      columnId,
+      dto.archived,
     );
   }
 

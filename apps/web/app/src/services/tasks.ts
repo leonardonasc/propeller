@@ -200,6 +200,32 @@ export async function updateTask(
 
     return updatedTask;
 }
+
+export async function setTaskArchived(
+    projectId: string,
+    taskId: string,
+    archived: boolean,
+): Promise<Task> {
+    const response = await fetch(
+        `${API_BASE_PATH}/projects/${projectId}/tasks/${taskId}/archive`,
+        {
+            method: "PATCH",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ archived }),
+        },
+    );
+    if (!response.ok) {
+        return throwTaskRequestError(
+            response,
+            archived
+                ? "Não foi possível arquivar a tarefa."
+                : "Não foi possível restaurar a tarefa.",
+        );
+    }
+    return taskSchema.parse(await response.json());
+}
+
 export async function deleteTask(projectId: string, taskId: string) {
     const response = await fetch(`${API_BASE_PATH}/projects/${projectId}/tasks/${taskId}`, {
         method: "DELETE",

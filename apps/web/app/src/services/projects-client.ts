@@ -96,6 +96,38 @@ export async function renameProjectColumn(
     return projectColumnSchema.parse(await response.json());
 }
 
+export async function setProjectColumnArchived(
+    projectId: string,
+    columnId: string,
+    archived: boolean,
+): Promise<ProjectColumn> {
+    const response = await fetch(
+        `${API_BASE_PATH}/projects/${projectId}/columns/${columnId}/archive`,
+        {
+            method: "PATCH",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ archived }),
+        },
+    );
+
+    if (!response.ok) {
+        const error: unknown = await response.json();
+        const message =
+            typeof error === "object" &&
+            error !== null &&
+            "message" in error &&
+            typeof error.message === "string"
+                ? error.message
+                : archived
+                  ? "Não foi possível arquivar a coluna"
+                  : "Não foi possível restaurar a coluna";
+        throw new Error(message);
+    }
+
+    return projectColumnSchema.parse(await response.json());
+}
+
 export async function deleteProjectColumn(
     projectId: string,
     columnId: string,

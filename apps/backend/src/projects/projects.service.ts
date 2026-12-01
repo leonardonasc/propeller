@@ -1206,6 +1206,55 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  async setColumnArchived(
+    userId: string,
+    projectId: string,
+    columnId: string,
+    archived: unknown,
+  ): Promise<schema.ProjectColumn> {
+    if (typeof archived !== 'boolean') {
+      throw new BadRequestException('O estado de arquivamento é inválido.');
+    }
+
+    return this.db.transaction(async (tx) => {
+      const [project] = await tx
+        .select({ id: schema.projects.id, columns: schema.projects.columns })
+        .from(schema.projects)
+        .where(
+          and(
+            eq(schema.projects.id, projectId),
+            eq(schema.projects.userId, userId),
+            isNull(schema.projects.deletedAt),
+          ),
+        )
+        .for('update');
+
+      if (!project) {
+        throw new NotFoundException('Projeto não encontrado.');
+      }
+
+      const target = project.columns.find((column) => column.id === columnId);
+      if (!target || !target.isCustom || target.id === 'completed') {
+        throw new NotFoundException('Coluna personalizada não encontrada.');
+      }
+
+      const updatedColumn = {
+        ...target,
+        archivedAt: archived ? new Date().toISOString() : null,
+      };
+      const columns = project.columns.map((column) =>
+        column.id === columnId ? updatedColumn : column,
+      );
+
+      await tx
+        .update(schema.projects)
+        .set({ columns, updatedAt: new Date() })
+        .where(eq(schema.projects.id, projectId));
+
+      return updatedColumn;
+    });
+  }
+
   async remove(userId: string, id: string) {
     const [project] = await this.softDeleteMany(userId, [id]);
     return project;
