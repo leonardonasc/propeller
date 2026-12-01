@@ -21,6 +21,7 @@ export const projectLabels = pgTable(
     name: text('name').notNull(),
     normalizedName: text('normalized_name').notNull(),
     color: text('color').notNull(),
+    textColor: text('text_color'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },

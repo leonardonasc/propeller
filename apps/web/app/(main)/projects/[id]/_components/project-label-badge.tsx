@@ -1,8 +1,6 @@
-"use client"
-
 import type { ProjectLabel } from "../../../../src/schemas/project-labels"
 
-function getReadableTextColor(hexColor: string) {
+export function getReadableTextColor(hexColor: string) {
     const channels = hexColor.slice(1).match(/.{2}/g)
     if (!channels || channels.length !== 3) return "#111827"
 
@@ -24,16 +22,30 @@ function getReadableTextColor(hexColor: string) {
 
 export default function ProjectLabelBadge({
     label,
+    colorOnly = false,
 }: {
     label: ProjectLabel
+    colorOnly?: boolean
 }) {
+    if (colorOnly) {
+        return (
+            <span
+                role="img"
+                aria-label={label.name}
+                title={label.name}
+                className="h-1 w-5 shrink-0 rounded-full"
+                style={{ backgroundColor: label.color }}
+            />
+        )
+    }
+
     return (
         <span
             title={label.name}
             className="inline-flex max-w-full items-center truncate rounded px-2 py-0.5 text-[10px] leading-4 font-semibold"
             style={{
                 backgroundColor: label.color,
-                color: getReadableTextColor(label.color),
+                color: label.textColor ?? getReadableTextColor(label.color),
             }}
         >
             {label.name}

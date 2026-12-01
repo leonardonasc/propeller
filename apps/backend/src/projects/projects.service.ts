@@ -33,6 +33,7 @@ import {
   UpdateProjectLabelDto,
 } from './dto/project-label.dto.js';
 import { UpdateProjectDto } from './dto/update-project.dto.js';
+import { attachTaskLabels } from '../tasks/task-labels.js';
 import { DATABASE_CONNECTION } from '../database/database-connection.js';
 import * as schema from '../database/schema/index.js';
 import { canCreateCustomColumn, canCreateProject } from './project-limits.js';
@@ -153,9 +154,11 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
       throw new NotFoundException('Projeto não encontrado');
     }
 
+    const tasks = await attachTaskLabels(this.db, project.tasks);
     const { user: owner, ...projectData } = project;
     return {
       ...projectData,
+      tasks,
       accessRole: project.userId === userId ? 'owner' as const : 'member' as const,
       ownerPlan: owner.plan,
     };
@@ -170,6 +173,7 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
         projectId: schema.projectLabels.projectId,
         name: schema.projectLabels.name,
         color: schema.projectLabels.color,
+        textColor: schema.projectLabels.textColor,
         createdAt: schema.projectLabels.createdAt,
         updatedAt: schema.projectLabels.updatedAt,
       })
@@ -549,7 +553,11 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
     projectId: string,
     dto: CreateProjectLabelDto,
   ) {
-    const labelData = this.validateProjectLabel(dto.name, dto.color);
+    const labelData = this.validateProjectLabel(
+      dto.name,
+      dto.color,
+      dto.textColor,
+    );
 
     return this.db.transaction(async (tx) => {
       await this.lockOwnedProject(tx, userId, projectId);
@@ -588,8 +596,14 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
     labelId: string,
     dto: UpdateProjectLabelDto,
   ) {
-    if (dto.name === undefined && dto.color === undefined) {
-      throw new BadRequestException('Informe o nome ou a cor da etiqueta.');
+    if (
+      dto.name === undefined &&
+      dto.color === undefined &&
+      dto.textColor === undefined
+    ) {
+      throw new BadRequestException(
+        'Informe o nome ou uma das cores da etiqueta.',
+      );
     }
 
     return this.db.transaction(async (tx) => {
@@ -612,6 +626,7 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
       const labelData = this.validateProjectLabel(
         dto.name ?? existingLabel.name,
         dto.color ?? existingLabel.color,
+        dto.textColor === undefined ? existingLabel.textColor : dto.textColor,
       );
       const [duplicate] = await tx
         .select({ id: schema.projectLabels.id })
@@ -1500,7 +1515,11 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
       );
   }
 
-  private validateProjectLabel(nameValue: unknown, colorValue: unknown) {
+  private validateProjectLabel(
+    nameValue: unknown,
+    colorValue: unknown,
+    textColorValue?: unknown,
+  ) {
     if (typeof nameValue !== 'string') {
       throw new BadRequestException('O nome da etiqueta é obrigatório.');
     }
@@ -1519,11 +1538,22 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
         'A cor da etiqueta deve estar no formato hexadecimal #RRGGBB.',
       );
     }
+    if (
+      textColorValue !== undefined &&
+      textColorValue !== null &&
+      (typeof textColorValue !== 'string' ||
+        !/^#[0-9a-f]{6}$/i.test(textColorValue))
+    ) {
+      throw new BadRequestException(
+        'A cor do texto deve estar no formato hexadecimal #RRGGBB.',
+      );
+    }
 
     return {
       name,
       normalizedName: name.toLowerCase(),
       color: colorValue.toUpperCase(),
+      textColor: textColorValue?.toUpperCase() ?? null,
     };
   }
 

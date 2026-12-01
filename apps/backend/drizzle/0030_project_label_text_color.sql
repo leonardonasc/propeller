@@ -1,0 +1,1 @@
+ALTER TABLE "project_labels" ADD COLUMN "text_color" text;

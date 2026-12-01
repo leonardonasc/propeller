@@ -18,6 +18,12 @@ export class CreateProjectLabelDto {
   @IsString()
   @Matches(/^#[0-9A-Fa-f]{6}$/)
   color: string;
+
+  @ApiPropertyOptional({ example: '#FFFFFF', pattern: '^#[0-9A-Fa-f]{6}$' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^#[0-9A-Fa-f]{6}$/)
+  textColor?: string | null;
 }
 
 export class UpdateProjectLabelDto {
@@ -33,4 +39,10 @@ export class UpdateProjectLabelDto {
   @IsString()
   @Matches(/^#[0-9A-Fa-f]{6}$/)
   color?: string;
+
+  @ApiPropertyOptional({ example: '#FFFFFF', pattern: '^#[0-9A-Fa-f]{6}$' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^#[0-9A-Fa-f]{6}$/)
+  textColor?: string | null;
 }

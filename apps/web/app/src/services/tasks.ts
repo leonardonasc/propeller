@@ -183,7 +183,22 @@ export async function updateTask(
         }
         throw new Error(message);
     }
-    return taskSchema.parse(await response.json());
+    const payload: unknown = await response.json();
+    const updatedTask = taskSchema.parse(payload);
+    const responseIncludesLabels =
+        typeof payload === "object" &&
+        payload !== null &&
+        "labels" in payload &&
+        Array.isArray(payload.labels);
+
+    if (!responseIncludesLabels) {
+        return {
+            ...updatedTask,
+            labels: await getTaskLabels(projectId, taskId),
+        };
+    }
+
+    return updatedTask;
 }
 export async function deleteTask(projectId: string, taskId: string) {
     const response = await fetch(`${API_BASE_PATH}/projects/${projectId}/tasks/${taskId}`, {

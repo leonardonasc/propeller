@@ -14,6 +14,7 @@ import { DATABASE_CONNECTION } from '../database/database-connection.js';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '../database/schema/index.js';
 import type { TaskActivityChange } from '../database/schema/tasks.js';
+import { attachTaskLabels } from './task-labels.js';
 
 @Injectable()
 export class TasksService {
@@ -33,7 +34,7 @@ export class TasksService {
       ],
     });
 
-    return this.attachLabels(tasks);
+    return attachTaskLabels(this.db, tasks);
   }
 
   async findOne(userId: string, projectId: string, id: string) {
@@ -779,58 +780,12 @@ export class TasksService {
             projectId: true,
             name: true,
             color: true,
+            textColor: true,
           },
         },
       },
     });
     return assignedLabels.map(({ label }) => label);
-  }
-
-  private async attachLabels<T extends { id: string }>(tasks: T[]) {
-    const labelsByTaskId = await this.getLabelsByTaskIds(
-      tasks.map((task) => task.id),
-    );
-    return tasks.map((task) => ({
-      ...task,
-      labels: labelsByTaskId.get(task.id) ?? [],
-    }));
-  }
-
-  private async getLabelsByTaskIds(taskIds: string[]) {
-    const labelsByTaskId = new Map<
-      string,
-      {
-        id: string;
-        projectId: string;
-        name: string;
-        color: string;
-      }[]
-    >();
-    if (taskIds.length === 0) return labelsByTaskId;
-
-    const rows = await this.db
-      .select({
-        taskId: schema.taskLabels.taskId,
-        id: schema.projectLabels.id,
-        projectId: schema.projectLabels.projectId,
-        name: schema.projectLabels.name,
-        color: schema.projectLabels.color,
-      })
-      .from(schema.taskLabels)
-      .innerJoin(
-        schema.projectLabels,
-        eq(schema.taskLabels.labelId, schema.projectLabels.id),
-      )
-      .where(inArray(schema.taskLabels.taskId, taskIds))
-      .orderBy(asc(schema.projectLabels.name));
-
-    for (const { taskId, ...label } of rows) {
-      const taskLabels = labelsByTaskId.get(taskId) ?? [];
-      taskLabels.push(label);
-      labelsByTaskId.set(taskId, taskLabels);
-    }
-
-    return labelsByTaskId;
   }
 
   private async ensureTaskOwnership(userId: string, projectId: string, taskId: string) {

@@ -9,7 +9,7 @@ import {
     deleteProjectLabel,
     updateProjectLabel,
 } from "../../../../src/services/project-labels"
-import ProjectLabelBadge from "./project-label-badge"
+import ProjectLabelBadge, { getReadableTextColor } from "./project-label-badge"
 
 interface ProjectLabelsModalProps {
     open: boolean
@@ -30,6 +30,8 @@ export default function ProjectLabelsModal({
 }: ProjectLabelsModalProps) {
     const [name, setName] = useState("")
     const [color, setColor] = useState(defaultColor)
+    const [textColor, setTextColor] = useState(() => getReadableTextColor(defaultColor))
+    const [isTextColorCustom, setIsTextColorCustom] = useState(false)
     const [editingId, setEditingId] = useState<string | null>(null)
     const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
     const [isSaving, setIsSaving] = useState(false)
@@ -39,6 +41,8 @@ export default function ProjectLabelsModal({
         if (!open) {
             setName("")
             setColor(defaultColor)
+            setTextColor(getReadableTextColor(defaultColor))
+            setIsTextColorCustom(false)
             setEditingId(null)
             setPendingDeleteId(null)
         }
@@ -49,12 +53,16 @@ export default function ProjectLabelsModal({
     function resetForm() {
         setName("")
         setColor(defaultColor)
+        setTextColor(getReadableTextColor(defaultColor))
+        setIsTextColorCustom(false)
         setEditingId(null)
     }
 
     function startEditing(label: ProjectLabel) {
         setName(label.name)
         setColor(label.color)
+        setTextColor(label.textColor ?? getReadableTextColor(label.color))
+        setIsTextColorCustom(label.textColor !== null)
         setEditingId(label.id)
         setPendingDeleteId(null)
     }
@@ -68,13 +76,18 @@ export default function ProjectLabelsModal({
                 const updated = await updateProjectLabel(projectId, editingId, {
                     name,
                     color,
+                    textColor,
                 })
                 onLabelsChanged(
                     labels.map((label) => label.id === updated.id ? updated : label),
                 )
                 toast.success("Etiqueta atualizada.")
             } else {
-                const created = await createProjectLabel(projectId, { name, color })
+                const created = await createProjectLabel(projectId, {
+                    name,
+                    color,
+                    textColor,
+                })
                 onLabelsChanged([...labels, created].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")))
                 toast.success("Etiqueta criada.")
             }
@@ -139,7 +152,7 @@ export default function ProjectLabelsModal({
                         <label htmlFor="project-label-name" className="block text-sm font-medium">
                             {editingId ? "Editar etiqueta" : "Nova etiqueta"}
                         </label>
-                        <div className="flex flex-col gap-2 sm:flex-row">
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                             <input
                                 id="project-label-name"
                                 value={name}
@@ -149,13 +162,32 @@ export default function ProjectLabelsModal({
                                 placeholder="Ex.: Prioridade do projeto"
                                 className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                             />
-                            <label className="inline-flex items-center gap-2 rounded-lg border border-input bg-background px-3 py-2 text-xs font-medium">
-                                <span>Cor</span>
+                            <label className="inline-flex shrink-0 items-center justify-between gap-2 rounded-lg border border-input bg-background px-3 py-2 text-xs font-medium">
+                                <span>Fundo</span>
                                 <input
                                     type="color"
                                     aria-label="Cor da etiqueta"
                                     value={color}
-                                    onChange={(event) => setColor(event.target.value)}
+                                    onChange={(event) => {
+                                        const nextColor = event.target.value
+                                        setColor(nextColor)
+                                        if (!isTextColorCustom) {
+                                            setTextColor(getReadableTextColor(nextColor))
+                                        }
+                                    }}
+                                    className="size-7 cursor-pointer rounded border-0 bg-transparent p-0"
+                                />
+                            </label>
+                            <label className="inline-flex shrink-0 items-center justify-between gap-2 rounded-lg border border-input bg-background px-3 py-2 text-xs font-medium">
+                                <span>Texto</span>
+                                <input
+                                    type="color"
+                                    aria-label="Cor do texto da etiqueta"
+                                    value={textColor}
+                                    onChange={(event) => {
+                                        setTextColor(event.target.value)
+                                        setIsTextColorCustom(true)
+                                    }}
                                     className="size-7 cursor-pointer rounded border-0 bg-transparent p-0"
                                 />
                             </label>
@@ -168,6 +200,18 @@ export default function ProjectLabelsModal({
                                 {editingId ? "Salvar" : "Criar"}
                             </button>
                         </div>
+                        {isTextColorCustom && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setTextColor(getReadableTextColor(color))
+                                    setIsTextColorCustom(false)
+                                }}
+                                className="text-xs font-medium text-muted-foreground hover:text-foreground"
+                            >
+                                Usar contraste automático
+                            </button>
+                        )}
                         {editingId && (
                             <button
                                 type="button"
