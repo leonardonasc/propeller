@@ -188,27 +188,47 @@ export function DashboardSidebar() {
         ].join(" ")}
       >
         {/* Top */}
-        <div className="flex items-center justify-between px-2 md:px-0">
-          {/* Brand */}
-          <div className={`flex items-center gap-2.5 ${isSidebarCollapsed ? "md:justify-center" : ""}`}>
-            <span className="grid size-7 place-items-center rounded-lg bg-primary text-[11px] font-extrabold tracking-tight text-primary-foreground shadow-lg shadow-primary/20">
-              P
-            </span>
 
-            <span className={`text-[17px] font-bold tracking-tight text-card-foreground ${isSidebarCollapsed ? "md:hidden" : ""}`}>
+        <div
+          className={`flex items-center px-2 md:px-0 ${isSidebarCollapsed
+              ? "justify-between md:justify-center"
+              : "justify-between"
+            }`}
+        >
+          {/* Brand */}
+          <div
+            className={`flex items-center gap-2.5 ${isSidebarCollapsed ? "md:justify-center" : ""
+              }`}
+          >
+            <span
+              className={`text-[17px] font-bold tracking-tight text-card-foreground ${isSidebarCollapsed ? "md:hidden" : ""
+                }`}
+            >
               Propeller
             </span>
           </div>
 
           <button
             type="button"
-            aria-label={isSidebarCollapsed ? "Expandir menu lateral" : "Recolher menu lateral"}
+            aria-label={
+              isSidebarCollapsed
+                ? "Expandir menu lateral"
+                : "Recolher menu lateral"
+            }
             aria-expanded={!isSidebarCollapsed}
-            title={isSidebarCollapsed ? "Expandir menu lateral" : "Recolher menu lateral"}
+            title={
+              isSidebarCollapsed
+                ? "Expandir menu lateral"
+                : "Recolher menu lateral"
+            }
             onClick={toggleSidebar}
             className="hidden size-8 shrink-0 place-items-center rounded-md text-muted-foreground transition hover:bg-secondary hover:text-foreground md:grid"
           >
-            {isSidebarCollapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+            {isSidebarCollapsed ? (
+              <PanelLeftOpen size={17} />
+            ) : (
+              <PanelLeftClose size={17} />
+            )}
           </button>
 
           {/* Close */}
@@ -337,7 +357,7 @@ export function DashboardSidebar() {
               aria-expanded={isUserMenuOpen}
               aria-label={userName}
               title={isSidebarCollapsed ? userName : undefined}
-              className={`group flex w-full items-center gap-2.5 rounded-lg px-1.5 py-2 text-left transition hover:bg-secondary ${isSidebarCollapsed ? "md:justify-center md:px-0" : ""}`}
+              className={`group flex w-full items-center gap-2.5 rounded-lg px-1.5 py-2 text-left transition hover:border-primary/40 hover:bg-secondary ${isSidebarCollapsed ? "md:justify-center md:px-0" : "border border-border"}`}
             >
               <UserAvatar
                 name={userName}
@@ -357,9 +377,8 @@ export function DashboardSidebar() {
 
               <ChevronDown
                 size={15}
-                className={`shrink-0 text-muted-foreground transition-transform ${isSidebarCollapsed ? "md:hidden" : ""} ${
-                  isUserMenuOpen ? "rotate-180 text-primary" : ""
-                }`}
+                className={`shrink-0 text-muted-foreground transition-transform ${isSidebarCollapsed ? "md:hidden" : ""} ${isUserMenuOpen ? "rotate-180 text-primary" : ""
+                  }`}
               />
             </button>
 
@@ -378,7 +397,7 @@ export function DashboardSidebar() {
 
                 </div>
                 <div className="mb-1.5 flex flex-col gap-1.5 border-b border-border pb-1.5">
-                <ThemePicker />
+                  <ThemePicker />
                 </div>
                 <button
                   type="button"

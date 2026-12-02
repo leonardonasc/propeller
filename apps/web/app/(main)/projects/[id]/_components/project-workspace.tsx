@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type PointerEventHandler,
+    type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -127,7 +134,11 @@ const columnStyles: Record<string, Pick<ColumnView, "icon" | "color">> = {
 
 interface TaskColumnProps {
     column: ColumnView;
-    children: (dragHandle: (content: ReactNode) => ReactNode) => ReactNode;
+    children: (
+        dragHandle: (content: ReactNode) => ReactNode,
+        onHeaderPointerDown: PointerEventHandler<HTMLDivElement>,
+        headerActivatorRef: (node: HTMLElement | null) => void,
+    ) => ReactNode;
     isSortable: boolean;
 }
 
@@ -136,7 +147,6 @@ type ColumnEditFocus = "name" | "icon" | "color";
 interface ColumnActionsMenuProps {
     columnId: string;
     columnName: string;
-    filterControl: ReactNode;
     canManage: boolean;
     canDelete: boolean;
     canArchive: boolean;
@@ -153,7 +163,6 @@ interface ColumnActionsMenuProps {
 function ColumnActionsMenu({
     columnId,
     columnName,
-    filterControl,
     canManage,
     canDelete,
     canArchive,
@@ -229,7 +238,6 @@ function ColumnActionsMenu({
                     role="menu"
                     className="absolute right-0 top-full z-[80] mt-1 min-w-52 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl"
                 >
-                    <div className="px-1 py-1">{filterControl}</div>
                     {canAddTask && (
                         <button
                             type="button"
@@ -917,6 +925,21 @@ function TaskColumn({
         disabled: !isSortable,
     });
 
+    const handleHeaderPointerDown: PointerEventHandler<HTMLDivElement> = (event) => {
+        const target = event.target;
+        if (
+            !isSortable ||
+            (target instanceof Element &&
+                target.closest(
+                    "button, a, input, select, textarea, [role='button']:not([data-column-drag-handle]), [role='menuitem'], [contenteditable='true']",
+                ))
+        ) {
+            return;
+        }
+
+        listeners?.onPointerDown?.(event);
+    };
+
     function dragHandle(content: ReactNode) {
         const className = "flex min-w-0 flex-1 items-center gap-2 rounded-md";
 
@@ -926,12 +949,13 @@ function TaskColumn({
 
         return (
             <div
-                ref={setActivatorNodeRef}
                 {...attributes}
                 {...listeners}
+                onPointerDown={undefined}
+                data-column-drag-handle
                 aria-label={`Arraste para reordenar a coluna ${column.name}`}
                 title="Arraste para reordenar a coluna"
-                className={`${className} cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary`}
+                className={`${className} cursor-grab focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary`}
             >
                 {content}
             </div>
@@ -953,9 +977,46 @@ function TaskColumn({
             className={`flex h-fit max-h-full w-[min(88vw,22rem)] max-w-full shrink-0 min-h-0 min-w-0 flex-col rounded-xl border p-3 transition-colors md:w-[22rem] ${isOver
                 ? "border-primary/70 bg-primary/10"
                 : "border-border bg-card"
-                } ${isDragging ? "relative z-10 opacity-60" : ""} md:flex`}
+                } ${isDragging ? "relative z-10 opacity-0" : ""} md:flex`}
         >
-            {children(dragHandle)}
+            {children(dragHandle, handleHeaderPointerDown, setActivatorNodeRef)}
+        </section>
+    );
+}
+
+function ColumnDragPreview({
+    column,
+    tasks,
+}: {
+    column: ColumnView;
+    tasks: Task[];
+}) {
+    const Icon = column.icon;
+
+    return (
+        <section
+            aria-hidden="true"
+            className="pointer-events-none flex max-h-[min(68dvh,42rem)] w-[min(88vw,22rem)] flex-col rounded-xl border border-primary/50 bg-card p-3 text-card-foreground shadow-2xl md:w-[22rem]"
+        >
+            <div className="mb-4 flex shrink-0 items-center gap-2 px-1 py-1">
+                <Icon size={17} style={{ color: column.color }} />
+                <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
+                    {column.name}
+                </h2>
+                <span className="rounded-md bg-secondary px-2 py-0.5 text-xs text-muted-foreground">
+                    {tasks.length}
+                </span>
+            </div>
+            <div className="min-h-0 flex-1 space-y-3 overflow-hidden">
+                {tasks.map((task) => (
+                    <div
+                        key={task.id}
+                        className="rounded-xl border border-border bg-background p-3 text-sm shadow-sm"
+                    >
+                        {task.title}
+                    </div>
+                ))}
+            </div>
         </section>
     );
 }
@@ -1149,6 +1210,7 @@ export default function ProjectWorkspace({
     );
     const [error, setError] = useState<string | null>(null);
     const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+    const [activeColumnId, setActiveColumnId] = useState<string | null>(null);
     const [pendingDelete, setPendingDelete] = useState<"task" | "project" | null>(null);
     const [columnToCompleteAll, setColumnToCompleteAll] = useState<string | null>(null);
     const [isCompletingAll, setIsCompletingAll] = useState(false);
@@ -1161,6 +1223,14 @@ export default function ProjectWorkspace({
         focus: ColumnEditFocus;
     } | null>(null);
     const [isSavingColumn, setIsSavingColumn] = useState(false);
+    const [columnNameEditor, setColumnNameEditor] = useState<{
+        id: string;
+        name: string;
+    } | null>(null);
+    const [isSavingColumnName, setIsSavingColumnName] = useState(false);
+    const isSavingColumnNameRef = useRef(false);
+    const cancelColumnNameEditRef = useRef(false);
+    const columnNameInputRef = useRef<HTMLInputElement>(null);
     const [columnToDelete, setColumnToDelete] = useState<ColumnView | null>(null);
     const [isDeletingColumn, setIsDeletingColumn] = useState(false);
     const freeColumnLimitReached =
@@ -1171,6 +1241,7 @@ export default function ProjectWorkspace({
         useSensor(KeyboardSensor),
     );
     const activeTask = tasks.find((task) => task.id === activeTaskId);
+    const activeColumn = columns.find((column) => column.id === activeColumnId);
     const activeTasks = useMemo(
         () => tasks.filter((task) => !task.archivedAt),
         [tasks],
@@ -1414,6 +1485,71 @@ export default function ProjectWorkspace({
         });
     }
 
+    function startColumnNameEditing(column: ColumnView) {
+        if (!isOwner || isSavingColumnNameRef.current) return;
+        cancelColumnNameEditRef.current = false;
+        setColumnNameEditor({ id: column.id, name: column.name });
+    }
+
+    function replaceCurrentColumn(column: Project["columns"][number]) {
+        setCurrentProject((current) => ({
+            ...current,
+            columns: current.columns.map((item) =>
+                item.id === column.id ? column : item,
+            ),
+        }));
+    }
+
+    async function saveColumnName(column: ColumnView, value: string) {
+        if (cancelColumnNameEditRef.current) {
+            cancelColumnNameEditRef.current = false;
+            return;
+        }
+        if (isSavingColumnNameRef.current) return;
+
+        const name = value.trim();
+        if (!name) {
+            setColumnNameEditor(null);
+            toast.error("O nome da coluna não pode ficar vazio.");
+            return;
+        }
+        if (name === column.name) {
+            setColumnNameEditor(null);
+            return;
+        }
+
+        const iconOptionId =
+            column.iconOptionId ?? selectableIconOptions[0]?.id ?? "";
+        const colorOptionId =
+            column.colorOptionId ?? selectableColorOptions[0]?.id ?? "";
+        if (!iconOptionId || !colorOptionId) {
+            toast.error("Selecione um ícone e uma cor para a coluna.");
+            return;
+        }
+
+        isSavingColumnNameRef.current = true;
+        setIsSavingColumnName(true);
+        try {
+            const updatedColumn = await renameProjectColumn(
+                project.id,
+                column.id,
+                { name, iconOptionId, colorOptionId },
+            );
+            replaceCurrentColumn(updatedColumn);
+            setColumnNameEditor(null);
+            toast.success("Coluna renomeada.");
+        } catch (error) {
+            toast.error(
+                error instanceof Error
+                    ? error.message
+                    : "Não foi possível renomear a coluna.",
+            );
+        } finally {
+            isSavingColumnNameRef.current = false;
+            setIsSavingColumnName(false);
+        }
+    }
+
     async function saveColumn(event: React.FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (!columnEditor) return;
@@ -1437,14 +1573,14 @@ export default function ProjectWorkspace({
                 ? await renameProjectColumn(project.id, columnEditor.id, columnInput)
                 : await createProjectColumn(project.id, columnInput);
 
-            setCurrentProject((current) => ({
-                ...current,
-                columns: columnEditor.id
-                    ? current.columns.map((item) =>
-                        item.id === column.id ? column : item,
-                    )
-                    : [...current.columns, column],
-            }));
+            if (columnEditor.id) {
+                replaceCurrentColumn(column);
+            } else {
+                setCurrentProject((current) => ({
+                    ...current,
+                    columns: [...current.columns, column],
+                }));
+            }
             setColumnEditor(null);
             toast.success(columnEditor.id ? "Coluna renomeada." : "Coluna adicionada.");
         } catch (error) {
@@ -1575,14 +1711,21 @@ export default function ProjectWorkspace({
 
     function handleDragStart(event: DragStartEvent) {
         const activeId = String(event.active.id);
-        if (!getColumnIdFromDndId(activeId)) {
-            setActiveTaskId(activeId);
+        const columnId = getColumnIdFromDndId(activeId);
+        if (columnId) {
+            setActiveColumnId(columnId);
+            setActiveTaskId(null);
+            return;
         }
+
+        setActiveColumnId(null);
+        setActiveTaskId(activeId);
     }
 
     async function handleDragEnd(event: DragEndEvent) {
         const { active, over } = event;
         setActiveTaskId(null);
+        setActiveColumnId(null);
 
         if (!over || active.id === over.id) return;
 
@@ -2110,7 +2253,10 @@ export default function ProjectWorkspace({
                         collisionDetection={projectCollisionDetection}
                         onDragStart={handleDragStart}
                         onDragEnd={handleDragEnd}
-                        onDragCancel={() => setActiveTaskId(null)}
+                        onDragCancel={() => {
+                            setActiveTaskId(null);
+                            setActiveColumnId(null);
+                        }}
                     >
                         <SortableContext
                             items={visibleColumns.map(
@@ -2129,55 +2275,113 @@ export default function ProjectWorkspace({
                                     || columnFilterCount > 0;
                                 const disableTaskDrag = isColumnFiltered
                                     || columnFilters.sort !== "custom";
+                                const isColumnSortable =
+                                    isOwner &&
+                                    taskView === "board" &&
+                                    visibleColumns.length > 1 &&
+                                    !isReorderingColumns;
+                                const isEditingColumnName =
+                                    columnNameEditor?.id === column.id;
 
                                 return <TaskColumn
                                     key={column.id}
                                     column={column}
-                                    isSortable={isOwner && taskView === "board" && visibleColumns.length > 1 && !isReorderingColumns}
+                                    isSortable={isColumnSortable}
                                 >
-                            {(dragHandle) => (
+                            {(dragHandle, onHeaderPointerDown, headerActivatorRef) => (
                                 <>
                             {/* Column header */}
-                            <div className="relative z-30 mb-4 flex items-center justify-between gap-2 px-1 py-1">
-                                {dragHandle(
+                            <div
+                                ref={headerActivatorRef}
+                                onPointerDown={onHeaderPointerDown}
+                                tabIndex={isColumnSortable ? -1 : undefined}
+                                className={`relative z-30 mb-4 flex items-center justify-between gap-2 px-1 py-1 ${isColumnSortable ? "cursor-grab active:cursor-grabbing" : ""}`}
+                            >
+                                {isEditingColumnName ? (
+                                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                                        <Icon size={17} style={{ color: column.color }} />
+                                        <input
+                                            ref={columnNameInputRef}
+                                            type="text"
+                                            aria-label={`Renomear coluna ${column.name}`}
+                                            value={columnNameEditor.name}
+                                            maxLength={40}
+                                            autoFocus
+                                            disabled={isSavingColumnName}
+                                            onChange={(event) => {
+                                                const name = event.currentTarget.value;
+                                                setColumnNameEditor((current) =>
+                                                    current?.id === column.id
+                                                        ? { ...current, name }
+                                                        : current,
+                                                );
+                                            }}
+                                            onBlur={(event) =>
+                                                void saveColumnName(
+                                                    column,
+                                                    event.currentTarget.value,
+                                                )
+                                            }
+                                            onKeyDown={(event) => {
+                                                if (event.key === "Enter") {
+                                                    event.preventDefault();
+                                                    event.currentTarget.blur();
+                                                } else if (event.key === "Escape") {
+                                                    event.preventDefault();
+                                                    cancelColumnNameEditRef.current = true;
+                                                    setColumnNameEditor(null);
+                                                }
+                                            }}
+                                            className="h-8 min-w-0 flex-1 rounded-md border border-primary bg-background px-2 text-sm font-semibold text-card-foreground outline-none focus:ring-2 focus:ring-primary/20"
+                                        />
+                                        <span className="rounded-md bg-secondary px-2 py-0.5 text-xs text-muted-foreground">
+                                            {columnTasks.length}
+                                        </span>
+                                    </div>
+                                ) : dragHandle(
                                     <>
-                                    <Icon size={17} style={{ color: column.color }} />
+                                        <Icon size={17} style={{ color: column.color }} />
 
-                                    <h2 className="min-w-0 truncate text-sm font-semibold text-card-foreground">
-                                        {column.name}
-                                    </h2>
+                                        <h2
+                                            onClick={
+                                                isOwner
+                                                    ? () => startColumnNameEditing(column)
+                                                    : undefined
+                                            }
+                                            className={`min-w-0 truncate text-sm font-semibold text-card-foreground ${isOwner ? "cursor-text" : ""}`}
+                                        >
+                                            {column.name}
+                                        </h2>
 
-                                    <span className="rounded-md bg-secondary px-2 py-0.5 text-xs text-muted-foreground">
-                                        {columnTasks.length}
-                                    </span>
+                                        <span className="rounded-md bg-secondary px-2 py-0.5 text-xs text-muted-foreground">
+                                            {columnTasks.length}
+                                        </span>
                                     </>,
                                 )}
-                                <div className="flex shrink-0 items-center gap-1">
+                                <div className="flex shrink-0 cursor-auto items-center gap-1">
+                                    <ColumnTaskFilterMenu
+                                        columnId={column.id}
+                                        columnName={column.name}
+                                        labels={projectLabels}
+                                        filters={columnFilters}
+                                        isLabelsLoading={projectLabelsQuery.isPending}
+                                        isLabelsError={projectLabelsQuery.isError}
+                                        onChange={(filters) =>
+                                            updateColumnTaskFilters(column.id, filters)
+                                        }
+                                        onClear={() =>
+                                            updateColumnTaskFilters(
+                                                column.id,
+                                                DEFAULT_COLUMN_TASK_FILTERS,
+                                            )
+                                        }
+                                        onRetryLabels={() =>
+                                            void projectLabelsQuery.refetch()
+                                        }
+                                    />
                                     <ColumnActionsMenu
                                         columnId={column.id}
                                         columnName={column.name}
-                                        filterControl={
-                                            <ColumnTaskFilterMenu
-                                                columnId={column.id}
-                                                columnName={column.name}
-                                                labels={projectLabels}
-                                                filters={columnFilters}
-                                                isLabelsLoading={projectLabelsQuery.isPending}
-                                                isLabelsError={projectLabelsQuery.isError}
-                                                onChange={(filters) =>
-                                                    updateColumnTaskFilters(column.id, filters)
-                                                }
-                                                onClear={() =>
-                                                    updateColumnTaskFilters(
-                                                        column.id,
-                                                        DEFAULT_COLUMN_TASK_FILTERS,
-                                                    )
-                                                }
-                                                onRetryLabels={() =>
-                                                    void projectLabelsQuery.refetch()
-                                                }
-                                            />
-                                        }
                                         canManage={isOwner}
                                         canDelete={isOwner && column.isCustom}
                                         canArchive={column.isCustom && column.id !== "completed"}
@@ -2191,7 +2395,11 @@ export default function ProjectWorkspace({
                                         onAddTask={() => openCreateModal(column.id)}
                                         onCompleteAll={() => setColumnToCompleteAll(column.id)}
                                         onArchive={() => void changeColumnArchivedState(column, true)}
-                                        onEdit={(focus) => editColumn(column, focus)}
+                                        onEdit={(focus) =>
+                                            focus === "name"
+                                                ? startColumnNameEditing(column)
+                                                : editColumn(column, focus)
+                                        }
                                         onDelete={() => setColumnToDelete(column)}
                                     />
                                 </div>
@@ -2355,7 +2563,12 @@ export default function ProjectWorkspace({
                         </div>
                         </SortableContext>
                         <DragOverlay dropAnimation={null}>
-                            {activeTask ? (
+                            {activeColumn ? (
+                                <ColumnDragPreview
+                                    column={activeColumn}
+                                    tasks={filteredTasksByStatus[activeColumn.id] ?? []}
+                                />
+                            ) : activeTask ? (
                                 <TaskCard
                                     task={activeTask}
                                     onEdit={openEditModal}
