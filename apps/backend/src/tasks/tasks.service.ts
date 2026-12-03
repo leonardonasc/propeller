@@ -382,6 +382,7 @@ export class TasksService {
         .update(schema.tasks)
         .set({
           status: 'completed',
+          completedAt,
           position: sql<number>`CASE ${schema.tasks.id} ${sql.join(
             positionCases,
             sql` `,
@@ -552,6 +553,11 @@ export class TasksService {
             sql` `,
           )} ELSE ${schema.tasks.position} END`,
           updatedAt: new Date(),
+          completedAt: sql<Date | null>`CASE ${schema.tasks.id} ${sql.join(
+            restorePositions.map((task) => sql`WHEN ${task.id} THEN NULL`),
+            sql` `,
+          )
+            } ELSE ${schema.tasks.completedAt} END`,
         })
         .where(
           and(
@@ -645,8 +651,21 @@ export class TasksService {
         dto,
         project.columns,
       );
+
       const { dueDate, ...taskFields } = dto;
+
       delete taskFields.expectedUpdatedAt;
+      delete taskFields.completedAt;
+
+      const statusChanged =
+        dto.status !== undefined && dto.status !== existingTask.status;
+
+      const completedAt = statusChanged
+        ? dto.status === 'completed'
+          ? new Date()
+          : null
+        : existingTask.completedAt;
+
       const [task] = await tx
         .update(schema.tasks)
         .set({
@@ -654,15 +673,13 @@ export class TasksService {
           ...(dueDate === undefined
             ? {}
             : { dueDate: dueDate === null ? null : new Date(dueDate) }),
+          completedAt,
           updatedAt: new Date(),
         })
         .where(
           and(
             eq(schema.tasks.id, id),
             eq(schema.tasks.projectId, projectId),
-            ...(expectedUpdatedAt
-              ? [eq(schema.tasks.updatedAt, expectedUpdatedAt)]
-              : []),
           ),
         )
         .returning();

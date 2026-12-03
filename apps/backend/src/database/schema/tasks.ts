@@ -29,6 +29,10 @@ export const tasks = pgTable("tasks", {
     .default("low"),
   dueDate: timestamp("due_date"),
   archivedAt: timestamp("archived_at"),
+  completedAt: timestamp("completed_at", {
+    withTimezone: true,
+    mode: "date",
+  }),
   createdAt: timestamp("created_at")
     .defaultNow()
     .notNull(),
