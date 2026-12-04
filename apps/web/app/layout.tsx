@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { QueryProvider } from "../components/query-provider";
+import { fontVariables } from "./typography";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -14,7 +15,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="pt-BR">
-      <body>
+      <body className={fontVariables}>
         <QueryProvider>{children}</QueryProvider>
       </body>
     </html>
