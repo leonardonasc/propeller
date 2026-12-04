@@ -299,9 +299,9 @@ export function DashboardSidebar() {
                   title={isSidebarCollapsed ? label : undefined}
                   className={[
                     "group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition",
-                    isSidebarCollapsed ? "md:justify-center md:px-2" : "",
+                    isSidebarCollapsed ? "md:mx-auto md:h-10 md:w-10 md:justify-center md:px-0 md:py-0" : "",
                     isActive
-                      ? "bg-primary/10 font-semibold text-primary"
+                      ? "bg-primary/10 font-semibold text-primary hover:bg-primary/15"
                       : "text-muted-foreground hover:bg-secondary hover:text-foreground",
                     disabled
                       ? "cursor-not-allowed opacity-50"
@@ -336,28 +336,32 @@ export function DashboardSidebar() {
             Outros
           </p>
           <div className="space-y-1">
-            {otherMenuItems.map(({ label, href, icon: Icon }) => (
-              <button
-                type="button"
-                key={href}
-                onClick={() => handleNavigation(href)}
-                aria-label={label}
-                title={isSidebarCollapsed ? label : undefined}
-                className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] text-muted-foreground transition hover:bg-secondary hover:text-foreground ${isSidebarCollapsed ? "md:justify-center md:px-2" : ""}`}
-              >
-                <Icon size={16} className="text-muted-foreground transition group-hover:text-foreground" />
-                <span className={isSidebarCollapsed ? "md:hidden" : ""}>{label}</span>
-              </button>
-            ))}
+            {otherMenuItems.map(({ label, href, icon: Icon }) => {
+              const isActive = pathname === href;
+              return (
+                <button
+                  type="button"
+                  key={href}
+                  onClick={() => handleNavigation(href)}
+                  aria-label={label}
+                  aria-current={isActive ? "page" : undefined}
+                  title={isSidebarCollapsed ? label : undefined}
+                  className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition ${isSidebarCollapsed ? "md:mx-auto md:h-10 md:w-10 md:justify-center md:px-0 md:py-0" : ""} ${isActive ? "bg-primary/10 font-semibold text-primary hover:bg-primary/15" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
+                >
+                  <Icon size={16} className={isActive ? "text-primary" : "text-muted-foreground transition group-hover:text-foreground"} />
+                  <span className={isSidebarCollapsed ? "md:hidden" : ""}>{label}</span>
+                </button>
+              );
+            })}
             {isAdmin && (
               <button
                 type="button"
                 onClick={() => handleNavigation("/admin")}
                 aria-label="Administração"
                 title={isSidebarCollapsed ? "Administração" : undefined}
-                className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition ${isSidebarCollapsed ? "md:justify-center md:px-2" : ""} ${pathname.startsWith("/admin") ? "bg-primary/10 font-semibold text-primary" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
+                className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition ${isSidebarCollapsed ? "md:mx-auto md:h-10 md:w-10 md:justify-center md:px-0 md:py-0" : ""} ${pathname.startsWith("/admin") ? "bg-primary/10 font-semibold text-primary hover:bg-primary/15" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
               >
-                <ShieldCheck size={16} />
+                <ShieldCheck size={16} className={pathname.startsWith("/admin") ? "text-primary" : "text-muted-foreground transition group-hover:text-foreground"} />
                 <span className={isSidebarCollapsed ? "md:hidden" : ""}>Administração</span>
                 {pathname.startsWith("/admin") && !isSidebarCollapsed && <ChevronRight size={14} className="ml-auto text-primary" />}
               </button>
