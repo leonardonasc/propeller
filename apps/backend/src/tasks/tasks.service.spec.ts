@@ -31,6 +31,7 @@ describe('TasksService task validation and activity tracking', () => {
       status: 'todo',
       priority: 'low',
       dueDate: null,
+      completedAt: null,
       createdAt: updatedAt,
       updatedAt,
     };
@@ -41,6 +42,8 @@ describe('TasksService task validation and activity tracking', () => {
           where: () => ({
             for: () =>
               Promise.resolve(table === schema.tasks ? [existingTask] : []),
+            then: (resolve: (value: unknown[]) => unknown, reject: (reason: unknown) => unknown) =>
+              Promise.resolve([]).then(resolve, reject),
           }),
         }),
       }),
@@ -96,7 +99,6 @@ describe('TasksService task validation and activity tracking', () => {
                     columns: [
                       { id: 'todo', name: 'A fazer' },
                       { id: 'in_progress', name: 'Em andamento' },
-                      { id: 'completed', name: 'Concluído' },
                     ],
                   },
             ),
@@ -113,6 +115,9 @@ describe('TasksService task validation and activity tracking', () => {
           findMany: () => Promise.resolve(activities),
         },
         taskLabels: {
+          findMany: () => Promise.resolve([]),
+        },
+        taskAssignees: {
           findMany: () => Promise.resolve([]),
         },
       },
@@ -169,6 +174,34 @@ describe('TasksService task validation and activity tracking', () => {
       expect(transactionCalls()).toBe(1);
     },
   );
+
+  it('persists completion without changing the task column', async () => {
+    const { service, updatedValues } = createService('free');
+    const completedAt = new Date('2026-02-01T10:00:00.000Z');
+
+    await service.update('user', 'project', 'task', {
+      completedAt: completedAt.toISOString(),
+    });
+
+    expect(updatedValues()).toMatchObject({ completedAt });
+    expect(updatedValues()).not.toHaveProperty('status');
+  });
+
+  it('rejects duplicate task IDs before starting a bulk move transaction', async () => {
+    const { service, transactionCalls } = createService('free');
+
+    await expect(service.bulkMove('user', 'project', ['task', 'task'], 'in_progress'))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(transactionCalls()).toBe(0);
+  });
+
+  it('rejects task assignees who are not project members or the owner', async () => {
+    const { service } = createService('free');
+
+    await expect(service.update('user', 'project', 'task', {
+      assignedUserIds: ['outside-user'],
+    })).rejects.toBeInstanceOf(BadRequestException);
+  });
 
   it('lets a shared member create tasks using the project owner plan limit', async () => {
     const { service, transactionCalls, planLookups } = createService('free', {

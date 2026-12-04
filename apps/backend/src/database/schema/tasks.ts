@@ -5,6 +5,7 @@ import {
   integer,
   index,
   jsonb,
+  primaryKey,
 } from "drizzle-orm/pg-core"
 import { relations } from "drizzle-orm"
 
@@ -48,6 +49,21 @@ export const tasksRelations = relations(tasks, ({ one, many }) => ({
   }),
   comments: many(taskComments),
   activities: many(taskActivities),
+  assignees: many(taskAssignees),
+}))
+
+export const taskAssignees = pgTable('task_assignees', {
+  taskId: text('task_id').notNull().references(() => tasks.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.taskId, table.userId] }),
+  index('task_assignees_user_id_idx').on(table.userId),
+])
+
+export const taskAssigneesRelations = relations(taskAssignees, ({ one }) => ({
+  task: one(tasks, { fields: [taskAssignees.taskId], references: [tasks.id] }),
+  user: one(user, { fields: [taskAssignees.userId], references: [user.id] }),
 }))
 
 export const taskComments = pgTable("task_comments", {

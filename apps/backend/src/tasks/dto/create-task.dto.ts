@@ -55,5 +55,5 @@ export class CreateTaskDto {
   })
   @IsOptional()
   @IsDateString()
-  dueDate?: string;
+  dueDate?: string | null;
 }

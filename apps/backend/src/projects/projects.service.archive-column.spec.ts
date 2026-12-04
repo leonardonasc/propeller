@@ -8,7 +8,6 @@ describe('ProjectsService.setColumnArchived', () => {
   const projectColumns: schema.ProjectColumn[] = [
     { id: 'todo', name: 'A fazer', position: 0, isCustom: false },
     { id: 'custom', name: 'Revisão', position: 1, isCustom: true },
-    { id: 'completed', name: 'Concluído', position: 2, isCustom: false },
   ];
 
   function createService(projectOwned = true) {

@@ -183,13 +183,13 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async listMembers(userId: string, projectId: string) {
+    await this.ensureProjectAccess(userId, projectId);
     const [project] = await this.db
       .select({ id: schema.projects.id, userId: schema.projects.userId })
       .from(schema.projects)
       .where(
         and(
           eq(schema.projects.id, projectId),
-          eq(schema.projects.userId, userId),
           isNull(schema.projects.deletedAt),
         ),
       );
@@ -515,6 +515,16 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
             eq(schema.projectMembers.userId, memberId),
           ),
         );
+
+      await tx.delete(schema.taskAssignees).where(
+        and(
+          eq(schema.taskAssignees.userId, memberId),
+          inArray(
+            schema.taskAssignees.taskId,
+            tx.select({ id: schema.tasks.id }).from(schema.tasks).where(eq(schema.tasks.projectId, projectId)),
+          ),
+        ),
+      );
 
       const revokedAt = new Date();
       const revokedInvitations = await tx
@@ -1234,7 +1244,7 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
       }
 
       const target = project.columns.find((column) => column.id === columnId);
-      if (!target || !target.isCustom || target.id === 'completed') {
+      if (!target || !target.isCustom) {
         throw new NotFoundException('Coluna personalizada não encontrada.');
       }
 

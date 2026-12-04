@@ -137,7 +137,8 @@ describe('ProjectsService column options', () => {
     const project = await service.create('owner', { name: 'Novo projeto' });
     const columns = project.columns;
 
-    expect(columns).toHaveLength(3);
+    expect(columns).toHaveLength(2);
+    expect(columns.some((column) => column.id === 'completed')).toBe(false);
     expect(
       columns.every(
         (column) =>

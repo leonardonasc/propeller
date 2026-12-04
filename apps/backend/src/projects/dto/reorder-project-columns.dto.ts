@@ -7,7 +7,7 @@ import {
 } from 'class-validator';
 
 export class ReorderProjectColumnsDto {
-  @ApiProperty({ example: ['todo', 'in_progress', 'completed'] })
+  @ApiProperty({ example: ['todo', 'in_progress'] })
   @IsArray()
   @ArrayNotEmpty()
   @IsString({ each: true })

@@ -23,6 +23,47 @@ export class TasksService {
     private readonly db: NodePgDatabase<typeof schema>,
   ) { }
 
+  async bulkMove(userId: string, projectId: string, taskIds: string[], targetColumnId: string) {
+    if (!taskIds.length || new Set(taskIds).size !== taskIds.length) {
+      throw new BadRequestException('Selecione tarefas válidas sem duplicatas.');
+    }
+    return this.db.transaction(async (tx) => {
+      const [project] = await tx.select({ id: schema.projects.id, columns: schema.projects.columns })
+        .from(schema.projects)
+        .where(and(
+          eq(schema.projects.id, projectId), isNull(schema.projects.deletedAt),
+          or(eq(schema.projects.userId, userId), inArray(schema.projects.id,
+            tx.select({ projectId: schema.projectMembers.projectId }).from(schema.projectMembers).where(eq(schema.projectMembers.userId, userId)))),
+        )).for('update');
+      if (!project) throw new NotFoundException('Projeto não encontrado.');
+      const target = project.columns.find((column) => column.id === targetColumnId && !column.archivedAt);
+      if (!target) throw new BadRequestException('A coluna de destino não está disponível.');
+      const selected = await tx.select({ id: schema.tasks.id, status: schema.tasks.status, archivedAt: schema.tasks.archivedAt })
+        .from(schema.tasks).where(and(eq(schema.tasks.projectId, projectId), inArray(schema.tasks.id, taskIds))).for('update');
+      if (selected.length !== taskIds.length || selected.some((task) => task.archivedAt)) {
+        throw new BadRequestException('Uma ou mais tarefas selecionadas não estão disponíveis.');
+      }
+      const [lastTask] = await tx.select({ position: max(schema.tasks.position) }).from(schema.tasks)
+        .where(and(eq(schema.tasks.projectId, projectId), eq(schema.tasks.status, targetColumnId), isNull(schema.tasks.archivedAt)));
+      const firstPosition = (lastTask?.position ?? -1) + 1;
+      const positions = selected.map((task, index) => sql`WHEN ${task.id} THEN ${firstPosition + index}`);
+      await tx.update(schema.tasks).set({
+        status: targetColumnId,
+        position: sql<number>`CASE ${schema.tasks.id} ${sql.join(positions, sql` `)} ELSE ${schema.tasks.position} END`,
+        updatedAt: new Date(),
+      }).where(and(eq(schema.tasks.projectId, projectId), inArray(schema.tasks.id, taskIds)));
+      const names = new Map(project.columns.map((column) => [column.id, column.name]));
+      const movedTasks = selected.filter((task) => task.status !== targetColumnId);
+      if (movedTasks.length) {
+        await tx.insert(schema.taskActivities).values(movedTasks.map((task) => ({
+          id: crypto.randomUUID(), taskId: task.id, userId, action: 'updated' as const,
+          changes: [{ field: 'status' as const, oldValue: names.get(task.status) ?? task.status, newValue: target.name }],
+        })));
+      }
+      return { success: true, taskIds };
+    });
+  }
+
   async findAll(userId: string, projectId: string) {
     await this.ensureProjectAccess(userId, projectId);
 
@@ -32,9 +73,13 @@ export class TasksService {
         asc(tasks.status),
         asc(tasks.position),
       ],
+      with: { assignees: { with: { user: { columns: { id: true, name: true, image: true } } } } },
     });
 
-    return attachTaskLabels(this.db, tasks);
+    return (await attachTaskLabels(this.db, tasks)).map(({ assignees, ...task }) => ({
+      ...task,
+      assignees: assignees.map(({ user: assignedUser }) => assignedUser),
+    }));
   }
 
   async findOne(userId: string, projectId: string, id: string) {
@@ -45,13 +90,15 @@ export class TasksService {
         eq(schema.tasks.id, id),
         eq(schema.tasks.projectId, projectId),
       ),
+      with: { assignees: { with: { user: { columns: { id: true, name: true, image: true } } } } },
     });
 
     if (!task) {
       throw new NotFoundException('Tarefa não encontrada');
     }
 
-    return { ...task, labels: await this.findTaskLabels(task.id) };
+    const { assignees, ...taskData } = task;
+    return { ...taskData, labels: await this.findTaskLabels(task.id), assignees: assignees.map(({ user: assignedUser }) => assignedUser) };
   }
 
   async findComments(userId: string, projectId: string, taskId: string) {
@@ -307,123 +354,30 @@ export class TasksService {
 
   async completeAll(userId: string, projectId: string, columnId: string) {
     return this.db.transaction(async (tx) => {
-      const [project] = await tx
-        .select({ id: schema.projects.id, columns: schema.projects.columns })
+      const [project] = await tx.select({ id: schema.projects.id, columns: schema.projects.columns })
         .from(schema.projects)
-        .where(
-          and(
-            eq(schema.projects.id, projectId),
-            isNull(schema.projects.deletedAt),
-            or(
-              eq(schema.projects.userId, userId),
-              inArray(
-                schema.projects.id,
-                tx
-                  .select({ projectId: schema.projectMembers.projectId })
-                  .from(schema.projectMembers)
-                  .where(eq(schema.projectMembers.userId, userId)),
-              ),
-            ),
-          ),
-        )
+        .where(and(eq(schema.projects.id, projectId), isNull(schema.projects.deletedAt), or(
+          eq(schema.projects.userId, userId),
+          inArray(schema.projects.id, tx.select({ projectId: schema.projectMembers.projectId }).from(schema.projectMembers).where(eq(schema.projectMembers.userId, userId))),
+        )))
         .for('update');
-
       if (!project) throw new NotFoundException('Projeto não encontrado.');
-      if (!project.columns.some((column) => column.id === 'completed')) {
-        throw new BadRequestException('Este projeto não tem uma coluna de tarefas concluídas.');
-      }
-      if (
-        columnId === 'completed' ||
-        !project.columns.some(
-          (column) => column.id === columnId && !column.archivedAt,
-        )
-      ) {
+      if (!project.columns.some((column) => column.id === columnId && !column.archivedAt)) {
         throw new BadRequestException('A coluna selecionada não é válida.');
       }
-
-      const openTasks = await tx
-        .select({
-          id: schema.tasks.id,
-          status: schema.tasks.status,
-          position: schema.tasks.position,
-        })
+      const openTasks = await tx.select({ id: schema.tasks.id, status: schema.tasks.status, position: schema.tasks.position })
         .from(schema.tasks)
-        .where(
-          and(
-            eq(schema.tasks.projectId, projectId),
-            eq(schema.tasks.status, columnId),
-            isNull(schema.tasks.archivedAt),
-          ),
-        )
+        .where(and(eq(schema.tasks.projectId, projectId), eq(schema.tasks.status, columnId), isNull(schema.tasks.archivedAt), isNull(schema.tasks.completedAt)))
         .orderBy(asc(schema.tasks.position))
         .for('update');
-
       const completedAt = new Date();
-      if (openTasks.length === 0) return { completedAt, tasks: [] };
-
-      const [lastCompletedTask] = await tx
-        .select({ position: max(schema.tasks.position) })
-        .from(schema.tasks)
-        .where(
-          and(
-            eq(schema.tasks.projectId, projectId),
-            eq(schema.tasks.status, 'completed'),
-          ),
-        );
-      const firstCompletedPosition = (lastCompletedTask?.position ?? -1) + 1;
-      const completedPositions = openTasks.map(
-        (_, index) => firstCompletedPosition + index,
-      );
-      const positionCases = openTasks.map(
-        (task, index) => sql`WHEN ${task.id} THEN ${completedPositions[index]}`,
-      );
-
-      await tx
-        .update(schema.tasks)
-        .set({
-          status: 'completed',
-          completedAt,
-          position: sql<number>`CASE ${schema.tasks.id} ${sql.join(
-            positionCases,
-            sql` `,
-          )} ELSE ${schema.tasks.position} END`,
-          updatedAt: completedAt,
-        })
-        .where(
-          and(
-            eq(schema.tasks.projectId, projectId),
-            inArray(schema.tasks.id, openTasks.map((task) => task.id)),
-          ),
-        );
-
-      const completedColumnName =
-        project.columns.find((column) => column.id === 'completed')?.name ??
-        'Concluído';
-      const previousColumnName =
-        project.columns.find((column) => column.id === columnId)?.name ??
-        columnId;
-      await tx.insert(schema.taskActivities).values(
-        openTasks.map((task) => ({
-          id: crypto.randomUUID(),
-          taskId: task.id,
-          userId,
-          action: 'updated' as const,
-          changes: [{
-            field: 'status' as const,
-            oldValue: previousColumnName,
-            newValue: completedColumnName,
-          }],
-        })),
-      );
-
+      if (openTasks.length) {
+        await tx.update(schema.tasks).set({ completedAt, updatedAt: completedAt })
+          .where(and(eq(schema.tasks.projectId, projectId), inArray(schema.tasks.id, openTasks.map(({ id }) => id))));
+      }
       return {
         completedAt,
-        tasks: openTasks.map((task, index) => ({
-          id: task.id,
-          previousStatus: task.status,
-          previousPosition: task.position,
-          completedPosition: firstCompletedPosition + index,
-        })),
+        tasks: openTasks.map((task) => ({ ...task, previousStatus: task.status, previousPosition: task.position, completedPosition: task.position })),
       };
     });
   }
@@ -435,160 +389,34 @@ export class TasksService {
     snapshots: { id: string; previousStatus: string; previousPosition: number }[],
   ) {
     const completedAt = new Date(completedAtValue);
-    if (
-      Number.isNaN(completedAt.getTime()) ||
-      completedAt.getTime() > Date.now() ||
-      Date.now() - completedAt.getTime() > 10_000
-    ) {
+    if (!Number.isFinite(completedAt.getTime()) || completedAt.getTime() > Date.now() || Date.now() - completedAt.getTime() > 10_000) {
       throw new BadRequestException('O prazo para desfazer a conclusão expirou.');
     }
-
-    const ids = snapshots.map((snapshot) => snapshot.id);
-    if (ids.length === 0 || new Set(ids).size !== ids.length) {
-      throw new BadRequestException('A lista de tarefas para restaurar é inválida.');
-    }
-
+    const ids = snapshots.map(({ id }) => id);
+    if (!ids.length || new Set(ids).size !== ids.length) throw new BadRequestException('A lista de tarefas para restaurar é inválida.');
     await this.db.transaction(async (tx) => {
-      const [project] = await tx
-        .select({ id: schema.projects.id, columns: schema.projects.columns })
+      const [project] = await tx.select({ id: schema.projects.id, columns: schema.projects.columns })
         .from(schema.projects)
-        .where(
-          and(
-            eq(schema.projects.id, projectId),
-            isNull(schema.projects.deletedAt),
-            or(
-              eq(schema.projects.userId, userId),
-              inArray(
-                schema.projects.id,
-                tx
-                  .select({ projectId: schema.projectMembers.projectId })
-                  .from(schema.projectMembers)
-                  .where(eq(schema.projectMembers.userId, userId)),
-              ),
-            ),
-          ),
-        )
+        .where(and(eq(schema.projects.id, projectId), isNull(schema.projects.deletedAt), or(
+          eq(schema.projects.userId, userId),
+          inArray(schema.projects.id, tx.select({ projectId: schema.projectMembers.projectId }).from(schema.projectMembers).where(eq(schema.projectMembers.userId, userId))),
+        )))
         .for('update');
       if (!project) throw new NotFoundException('Projeto não encontrado.');
-
-      if (
-        snapshots.some(
-          (snapshot) =>
-            snapshot.previousStatus === 'completed' ||
-            !project.columns.some((column) => column.id === snapshot.previousStatus),
-        )
-      ) {
+      if (snapshots.some(({ previousStatus }) => !project.columns.some((column) => column.id === previousStatus))) {
         throw new BadRequestException('Uma ou mais colunas originais não existem mais.');
       }
-
-      const projectTasks = await tx
-        .select({
-          id: schema.tasks.id,
-          status: schema.tasks.status,
-          position: schema.tasks.position,
-          updatedAt: schema.tasks.updatedAt,
-        })
-        .from(schema.tasks)
-        .where(eq(schema.tasks.projectId, projectId))
-        .for('update');
-      const currentTasks = new Map(projectTasks.map((task) => [task.id, task]));
-
-      if (
-        snapshots.some((snapshot) => {
-          const task = currentTasks.get(snapshot.id);
-          return (
-            !task ||
-            task.status !== 'completed' ||
-            task.updatedAt.getTime() !== completedAt.getTime()
-          );
-        })
-      ) {
-        throw new BadRequestException(
-          'Uma ou mais tarefas foram alteradas depois da conclusão em lote.',
-        );
-      }
-
-      const restorePositions: { id: string; status: string; position: number }[] = [];
-      const shiftedPositions: { id: string; position: number }[] = [];
-      const statuses = new Set(snapshots.map((snapshot) => snapshot.previousStatus));
-      for (const status of statuses) {
-        const statusSnapshots = snapshots
-          .filter((snapshot) => snapshot.previousStatus === status)
-          .sort((first, second) => first.previousPosition - second.previousPosition);
-        const snapshotIds = new Set(statusSnapshots.map((snapshot) => snapshot.id));
-        for (const task of projectTasks) {
-          if (task.status !== status || snapshotIds.has(task.id)) continue;
-          let position = task.position;
-          for (const snapshot of statusSnapshots) {
-            if (snapshot.previousPosition <= position) position += 1;
-          }
-          if (position !== task.position) shiftedPositions.push({ id: task.id, position });
-        }
-
-        statusSnapshots.forEach((snapshot) => {
-          restorePositions.push({
-            id: snapshot.id,
-            status,
-            position: snapshot.previousPosition,
-          });
-        });
-      }
-
-      const statusCases = restorePositions.map(
-        (task) => sql`WHEN ${task.id} THEN ${task.status}`,
-      );
-      const positionCases = [...restorePositions, ...shiftedPositions].map(
-        (task) => sql`WHEN ${task.id} THEN ${task.position}`,
-      );
-      const changedIds = [...restorePositions, ...shiftedPositions].map((task) => task.id);
-      await tx
-        .update(schema.tasks)
-        .set({
-          status: sql<string>`CASE ${schema.tasks.id} ${sql.join(
-            statusCases,
-            sql` `,
-          )} ELSE ${schema.tasks.status} END`,
-          position: sql<number>`CASE ${schema.tasks.id} ${sql.join(
-            positionCases,
-            sql` `,
-          )} ELSE ${schema.tasks.position} END`,
-          updatedAt: new Date(),
-          completedAt: sql<Date | null>`CASE ${schema.tasks.id} ${sql.join(
-            restorePositions.map((task) => sql`WHEN ${task.id} THEN NULL`),
-            sql` `,
-          )
-            } ELSE ${schema.tasks.completedAt} END`,
-        })
-        .where(
-          and(
-            eq(schema.tasks.projectId, projectId),
-            inArray(schema.tasks.id, changedIds),
-          ),
-        );
-
-      const completedColumnName =
-        project.columns.find((column) => column.id === 'completed')?.name ??
-        'Concluído';
-      await tx.insert(schema.taskActivities).values(
-        restorePositions.map((task) => ({
-          id: crypto.randomUUID(),
-          taskId: task.id,
-          userId,
-          action: 'updated' as const,
-          changes: [{
-            field: 'status' as const,
-            oldValue: completedColumnName,
-            newValue:
-              project.columns.find((column) => column.id === task.status)?.name ??
-              task.status,
-          }],
-        })),
-      );
+      const currentTasks = await tx.select({ id: schema.tasks.id, status: schema.tasks.status, completedAt: schema.tasks.completedAt })
+        .from(schema.tasks).where(and(eq(schema.tasks.projectId, projectId), inArray(schema.tasks.id, ids))).for('update');
+      if (currentTasks.length !== ids.length || snapshots.some((snapshot) => {
+        const task = currentTasks.find(({ id }) => id === snapshot.id);
+        return !task || task.status !== snapshot.previousStatus || task.completedAt?.getTime() !== completedAt.getTime();
+      })) throw new BadRequestException('Uma ou mais tarefas foram alteradas depois da conclusão em lote.');
+      await tx.update(schema.tasks).set({ completedAt: null, updatedAt: new Date() })
+        .where(and(eq(schema.tasks.projectId, projectId), inArray(schema.tasks.id, ids)));
     });
-
     return { success: true };
   }
-
   async update(
     userId: string,
     projectId: string,
@@ -612,6 +440,26 @@ export class TasksService {
 
       if (!existingTask) {
         throw new NotFoundException('Tarefa não encontrada');
+      }
+
+      if (dto.assignedUserIds !== undefined) {
+        const assignedUserIds = dto.assignedUserIds;
+        if (new Set(assignedUserIds).size !== assignedUserIds.length) {
+          throw new BadRequestException('Duplicate assignees are not allowed.');
+        }
+        const projectMembers = assignedUserIds.length
+          ? await tx.select({ userId: schema.projectMembers.userId })
+              .from(schema.projectMembers)
+              .where(and(eq(schema.projectMembers.projectId, projectId), inArray(schema.projectMembers.userId, assignedUserIds)))
+          : [];
+        const allowedIds = new Set([project.userId, ...projectMembers.map(({ userId: memberId }) => memberId)]);
+        if (assignedUserIds.some((assignedUserId) => !allowedIds.has(assignedUserId))) {
+          throw new BadRequestException('Every assignee must belong to the project.');
+        }
+        await tx.delete(schema.taskAssignees).where(eq(schema.taskAssignees.taskId, id));
+        if (assignedUserIds.length) {
+          await tx.insert(schema.taskAssignees).values(assignedUserIds.map((assignedUserId) => ({ taskId: id, userId: assignedUserId })));
+        }
       }
 
       if (dto.status) {
@@ -652,19 +500,17 @@ export class TasksService {
         project.columns,
       );
 
-      const { dueDate, ...taskFields } = dto;
+      const dueDate = dto.dueDate;
+      const taskFields = {
+        ...(dto.title === undefined ? {} : { title: dto.title }),
+        ...(dto.description === undefined ? {} : { description: dto.description }),
+        ...(dto.status === undefined ? {} : { status: dto.status }),
+        ...(dto.priority === undefined ? {} : { priority: dto.priority }),
+      };
 
-      delete taskFields.expectedUpdatedAt;
-      delete taskFields.completedAt;
-
-      const statusChanged =
-        dto.status !== undefined && dto.status !== existingTask.status;
-
-      const completedAt = statusChanged
-        ? dto.status === 'completed'
-          ? new Date()
-          : null
-        : existingTask.completedAt;
+      const completedAt = dto.completedAt === undefined
+        ? existingTask.completedAt
+        : dto.completedAt === null ? null : new Date(dto.completedAt);
 
       const [task] = await tx
         .update(schema.tasks)
@@ -706,7 +552,7 @@ export class TasksService {
       return task;
     });
 
-    return { ...task, labels: await this.findTaskLabels(task.id) };
+    return { ...task, labels: await this.findTaskLabels(task.id), assignees: await this.findTaskAssignees(task.id) };
   }
 
   async remove(userId: string, projectId: string, id: string) {
@@ -859,6 +705,14 @@ export class TasksService {
       },
     });
     return assignedLabels.map(({ label }) => label);
+  }
+
+  private async findTaskAssignees(taskId: string) {
+    const rows = await this.db.query.taskAssignees.findMany({
+      where: eq(schema.taskAssignees.taskId, taskId),
+      with: { user: { columns: { id: true, name: true, image: true } } },
+    });
+    return rows.map(({ user: assignedUser }) => assignedUser);
   }
 
   private async ensureTaskOwnership(userId: string, projectId: string, taskId: string) {

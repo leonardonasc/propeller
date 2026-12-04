@@ -11,7 +11,6 @@ describe('ProjectsService.deleteColumn', () => {
   const projectColumns: schema.ProjectColumn[] = [
     { id: 'todo', name: 'A fazer', position: 0, isCustom: false },
     { id: 'custom', name: 'Revisão', position: 1, isCustom: true },
-    { id: 'completed', name: 'Concluído', position: 2, isCustom: false },
   ];
 
   function createService({
@@ -67,7 +66,6 @@ describe('ProjectsService.deleteColumn', () => {
 
     expect(columns).toEqual([
       { ...projectColumns[0], position: 0 },
-      { ...projectColumns[2], position: 1 },
     ]);
     expect(savedColumns()).toEqual(columns);
   });

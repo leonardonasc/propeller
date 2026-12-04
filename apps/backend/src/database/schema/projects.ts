@@ -17,7 +17,6 @@ export type ProjectColumn = {
 export const DEFAULT_PROJECT_COLUMNS: ProjectColumn[] = [
     { id: 'todo', name: 'A fazer', position: 0, isCustom: false, iconOptionId: 'icon-list', colorOptionId: 'color-gray' },
     { id: 'in_progress', name: 'Em andamento', position: 1, isCustom: false, iconOptionId: 'icon-clock', colorOptionId: 'color-blue' },
-    { id: 'completed', name: 'Concluído', position: 2, isCustom: false, iconOptionId: 'icon-circle-check', colorOptionId: 'color-green' },
 ];
 
 export const projects = pgTable('projects', {

@@ -1,6 +1,7 @@
 import { ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import {
   IsDateString,
+  IsArray,
   IsIn,
   IsNotEmpty,
   IsOptional,
@@ -46,7 +47,7 @@ export class UpdateTaskDto extends PartialType(CreateTaskDto) {
   })
   @IsOptional()
   @IsDateString()
-  dueDate?: string;
+  dueDate?: string | null;
 
   @ApiPropertyOptional({
     type: String,
@@ -66,4 +67,10 @@ export class UpdateTaskDto extends PartialType(CreateTaskDto) {
   @IsOptional()
   @IsDateString()
   expectedUpdatedAt?: string;
+
+  @ApiPropertyOptional({ type: [String], description: 'IDs dos responsáveis pela tarefa.' })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  assignedUserIds?: string[];
 }

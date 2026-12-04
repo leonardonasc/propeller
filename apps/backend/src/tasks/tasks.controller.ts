@@ -9,6 +9,7 @@ import { CreateTaskDto } from './dto/create-task.dto.js';
 import { UpdateTaskDto } from './dto/update-task.dto.js';
 import { UndoCompleteAllTasksDto } from './dto/undo-complete-all-tasks.dto.js';
 import { ArchiveTaskDto } from './dto/archive-task.dto.js';
+import { BulkMoveTasksDto } from './dto/bulk-move-tasks.dto.js';
 
 class CreateTaskCommentDto {
   @ApiProperty({ example: 'Vou revisar essa tarefa ainda hoje.' })
@@ -35,6 +36,12 @@ export class TasksController {
     @Body() dto: CreateTaskDto
   ) {
     return this.tasksService.create(session.user.id, projectId, dto);
+  }
+
+  @Post('bulk-move')
+  @ApiOperation({ summary: 'Mover tarefas em lote para uma coluna' })
+  bulkMove(@Session() session: UserSession, @Param('projectId') projectId: string, @Body() dto: BulkMoveTasksDto) {
+    return this.tasksService.bulkMove(session.user.id, projectId, dto.taskIds, dto.targetColumnId);
   }
 
   @Post('complete-all')
