@@ -20,6 +20,8 @@ import {
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { useRef } from "react";
 import { toast } from "sonner";
 
 import { authClient } from "../lib/auth-client";
@@ -74,6 +76,8 @@ export function DashboardSidebar() {
   const [isOpen, setIsOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const [userMenuPosition, setUserMenuPosition] = useState<{ left: number; top: number } | null>(null);
+  const userMenuButtonRef = useRef<HTMLButtonElement>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [activeProjectCount, setActiveProjectCount] = useState<number | null>(null);
 
@@ -153,6 +157,37 @@ export function DashboardSidebar() {
     window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(next));
     setIsSidebarCollapsed(next);
   };
+
+  const toggleUserMenu = () => {
+    if (isUserMenuOpen) {
+      setIsUserMenuOpen(false);
+      return;
+    }
+    const rect = userMenuButtonRef.current?.getBoundingClientRect();
+    if (isSidebarCollapsed && window.matchMedia("(min-width: 768px)").matches && rect) {
+      setUserMenuPosition({
+        left: Math.min(rect.right + 8, window.innerWidth - 240),
+        top: Math.max(8, Math.min(rect.bottom - 224, window.innerHeight - 272)),
+      });
+    } else {
+      setUserMenuPosition(null);
+    }
+    setIsUserMenuOpen(true);
+  };
+
+  const userMenuContent = (
+    <div className="w-full rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-xl shadow-black/30">
+      <div className="mb-1.5 flex flex-col gap-1.5 border-b border-border pb-1.5">
+        <Link href="/profile" onClick={() => setIsUserMenuOpen(false)} className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2.5 text-left text-xs font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground">
+          <User size={15} /><span>Meu perfil</span>
+        </Link>
+      </div>
+      <div className="mb-1.5 flex flex-col gap-1.5 border-b border-border pb-1.5"><ThemePicker /></div>
+      <button type="button" onClick={handleLogout} disabled={isLoggingOut} className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2.5 text-left text-xs font-medium text-muted-foreground transition hover:bg-danger/10 hover:text-danger disabled:cursor-wait disabled:opacity-50">
+        <LogOut size={15} /><span>{isLoggingOut ? "Saindo..." : "Sair da conta"}</span>
+      </button>
+    </div>
+  );
 
   return (
     <>
@@ -352,8 +387,9 @@ export function DashboardSidebar() {
           {/* User menu */}
           <div className="relative">
             <button
+              ref={userMenuButtonRef}
               type="button"
-              onClick={() => setIsUserMenuOpen((open) => !open)}
+              onClick={toggleUserMenu}
               aria-expanded={isUserMenuOpen}
               aria-label={userName}
               title={isSidebarCollapsed ? userName : undefined}
@@ -383,35 +419,10 @@ export function DashboardSidebar() {
             </button>
 
             {/* Dropdown */}
-            {isUserMenuOpen && (
-              <div className="absolute bottom-full left-0 mb-2 w-full rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-xl shadow-black/30">
-                {/* TODO: fazer uma lista com as opções de tema */}
-                {/* lista de opções */}
-                <div className="mb-1.5 flex flex-col gap-1.5 border-b border-border pb-1.5">
-                  <Link href="/profile"
-                    className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2.5 text-left text-xs font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground"
-                  >
-                    <User size={15} />
-                    <span>Meu perfil</span>
-                  </Link>
-
-                </div>
-                <div className="mb-1.5 flex flex-col gap-1.5 border-b border-border pb-1.5">
-                  <ThemePicker />
-                </div>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  disabled={isLoggingOut}
-                  className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2.5 text-left text-xs font-medium text-muted-foreground transition hover:bg-danger/10 hover:text-danger disabled:cursor-wait disabled:opacity-50"
-                >
-                  <LogOut size={15} />
-
-                  <span>
-                    {isLoggingOut ? "Saindo..." : "Sair da conta"}
-                  </span>
-                </button>
-              </div>
+            {isUserMenuOpen && !userMenuPosition && <div className="absolute bottom-full left-0 z-[60] mb-2 w-full">{userMenuContent}</div>}
+            {isUserMenuOpen && userMenuPosition && typeof document !== "undefined" && createPortal(
+              <div className="fixed z-[100] w-56" style={{ left: userMenuPosition.left, top: userMenuPosition.top }}>{userMenuContent}</div>,
+              document.body,
             )}
           </div>
         </div>
