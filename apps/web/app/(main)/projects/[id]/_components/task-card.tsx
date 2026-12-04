@@ -4,7 +4,6 @@ import { Archive, ArchiveRestore, CalendarDays, CircleCheck, Circle } from "luci
 import { useSortable } from "@dnd-kit/sortable"
 import type { Task } from "../../../../src/schemas/tasks"
 import ProjectLabelBadge from "./project-label-badge"
-import { UserAvatar } from "../../../../../components/user-avatar"
 
 interface TaskCardProps {
     task: Task
@@ -149,14 +148,6 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
                 </p>
             )}
 
-            {task.assignees.length > 0 && (
-                <div className="mt-2 flex -space-x-2" aria-label={`Responsáveis: ${task.assignees.map((assignee) => assignee.name).join(", ")}`}>
-                    {task.assignees.slice(0, 4).map((assignee) => (
-                        <UserAvatar key={assignee.id} name={assignee.name} image={assignee.image} className="size-6 rounded-full border-2 border-background text-[9px]" />
-                    ))}
-                    {task.assignees.length > 4 && <span className="grid size-6 place-items-center rounded-full border-2 border-background bg-secondary text-[9px] font-semibold">+{task.assignees.length - 4}</span>}
-                </div>
-            )}
 
             {task.dueDate && (
                 <div

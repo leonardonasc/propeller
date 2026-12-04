@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import DatePicker from "react-datepicker";
 import "../../../../datepicker.css";
-import { Activity, ChevronDown, LoaderCircle, MessageSquare, Paperclip, Pencil, Send, Tag, Trash2, X, Check } from "lucide-react"
+import { Activity, ChevronDown, LoaderCircle, MessageSquare, Paperclip, Pencil, Search, Send, Tag, Trash2, X, Check } from "lucide-react"
 import { addTaskLabel, createTaskComment, deleteTaskComment, getTask, getTaskActivities, getTaskComments, removeTaskLabel, TaskConflictError, updateTask, updateTaskComment } from "../../../../src/services/tasks";
 import type { Task, TaskActivity, TaskComment, UpdateTaskInput } from "../../../../src/schemas/tasks";
 import type { ProjectLabel } from "../../../../src/schemas/project-labels";
@@ -149,10 +149,19 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
     const [taskConflict, setTaskConflict] = useState<Task | null>(null)
     const [updatingLabelId, setUpdatingLabelId] = useState<string | null>(null)
     const [updatingAssigneeId, setUpdatingAssigneeId] = useState<string | null>(null)
+    const [assigneeSearch, setAssigneeSearch] = useState("")
     const isEditing = Boolean(task)
     const descriptionLimit = getTaskDescriptionLimit(plan)
     const { data: session } = authClient.useSession()
     const userId = session?.user.id
+    const matchingAssignees = availableAssignees.filter((assignee) =>
+        assignee.name.toLocaleLowerCase("pt-BR").includes(assigneeSearch.trim().toLocaleLowerCase("pt-BR")),
+    )
+    const currentAssignees = task?.assignees ?? []
+    const createdActivity = activities.find((activity) => activity.action === "created")
+    const createdAtLabel = task
+        ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(task.createdAt)
+        : null
     const descriptionDraftKey = userId
         ? getDescriptionDraftKey(userId, projectId, task?.id ?? "new")
         : null
@@ -678,7 +687,14 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
             </header>
             <div className="grid min-h-0 flex-1 md:grid-cols-[1.2fr_0.88fr]">
                 <form onSubmit={handleSubmit} className="flex min-h-0 flex-col overflow-y-auto p-5 sm:p-7">
-                    <h2 id="task-modal-title" className="mb-5 text-xl font-semibold">{isEditing ? "Editar tarefa" : "Nova tarefa"}</h2>
+                    <h2 id="task-modal-title" className="mb-2 text-xl font-semibold">{isEditing ? "Editar tarefa" : "Nova tarefa"}</h2>
+                    {task && createdAtLabel ? (
+                        <p className="mb-5 text-xs text-muted-foreground">
+                            {createdActivity?.author?.name
+                                ? `Criada por ${createdActivity.author.name} em ${createdAtLabel}`
+                                : `Criada em ${createdAtLabel}`}
+                        </p>
+                    ) : <div className="mb-5" />}
                     <div className="space-y-2">
                         <label htmlFor="task-title" className="text-sm font-medium">Título</label>
                         {task && !isTitleEditing ? (
@@ -720,14 +736,44 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                         </> : <p className="text-xs text-muted-foreground">Salve a tarefa antes de associar etiquetas.</p>}
                     </section>
                     <section className="mt-5 space-y-3">
-                        <h3 className="text-sm font-semibold">Responsáveis</h3>
-                        {isEditing ? availableAssignees.map((assignee) => {
-                            const assigned = task?.assignees.some((item) => item.id === assignee.id) ?? false;
-                            return <button key={assignee.id} type="button" role="checkbox" aria-checked={assigned} disabled={updatingAssigneeId !== null} onClick={() => void toggleAssignee(assignee.id)} className="mr-2 inline-flex items-center gap-2 rounded-lg border border-border px-2.5 py-1.5 text-xs hover:bg-secondary disabled:opacity-60">
-                                <UserAvatar name={assignee.name} image={assignee.image} className="size-6 rounded-full text-[9px]" />
-                                {assignee.name}{updatingAssigneeId === assignee.id && <LoaderCircle size={12} className="animate-spin" />}
-                            </button>;
-                        }) : <p className="text-xs text-muted-foreground">Crie a tarefa antes de atribuir responsáveis.</p>}
+                        <div className="flex items-center justify-between gap-3">
+                            <h3 className="text-sm font-semibold">Responsáveis</h3>
+                            {isEditing && <span className="text-xs text-muted-foreground">{currentAssignees.length}</span>}
+                        </div>
+                        {isEditing ? <>
+                            {currentAssignees.length > 0 ? (
+                                <div className="flex flex-wrap gap-1.5">
+                                    {currentAssignees.map((assignee) => (
+                                        <button key={assignee.id} type="button" onClick={() => void toggleAssignee(assignee.id)} disabled={updatingAssigneeId !== null} aria-label={`Remover ${assignee.name} dos responsáveis`} className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs transition hover:bg-secondary disabled:opacity-60">
+                                            <UserAvatar name={assignee.name} image={assignee.image} className="size-5 rounded-full text-[8px]" />
+                                            {assignee.name}
+                                            {updatingAssigneeId === assignee.id ? <LoaderCircle size={11} className="animate-spin" /> : <X size={11} />}
+                                        </button>
+                                    ))}
+                                </div>
+                            ) : <p className="text-xs text-muted-foreground">Sem responsáveis.</p>}
+                            {userId && availableAssignees.some((assignee) => assignee.id === userId) && (
+                                <button type="button" onClick={() => void toggleAssignee(userId)} disabled={updatingAssigneeId !== null} className="text-xs font-medium text-primary hover:underline disabled:opacity-50">
+                                    {currentAssignees.some((assignee) => assignee.id === userId) ? "Remover minha atribuição" : "Atribuir a mim"}
+                                </button>
+                            )}
+                            <label className="flex h-9 items-center gap-2 rounded-md border border-input bg-background px-2.5 text-muted-foreground focus-within:border-primary">
+                                <Search size={14} aria-hidden="true" />
+                                <input type="search" aria-label="Buscar membros do projeto" placeholder="Buscar membro" value={assigneeSearch} onChange={(event) => setAssigneeSearch(event.target.value)} className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground" />
+                            </label>
+                            <div role="group" aria-label="Membros do projeto" className="max-h-40 space-y-0.5 overflow-y-auto">
+                                {matchingAssignees.map((assignee) => {
+                                    const assigned = currentAssignees.some((item) => item.id === assignee.id)
+                                    return <button key={assignee.id} type="button" role="checkbox" aria-checked={assigned} disabled={updatingAssigneeId !== null} onClick={() => void toggleAssignee(assignee.id)} className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-xs transition hover:bg-secondary disabled:opacity-60 ${assigned ? "bg-secondary/60" : ""}`}>
+                                        <span aria-hidden="true" className={`grid size-4 shrink-0 place-items-center rounded border ${assigned ? "border-primary bg-primary text-primary-foreground" : "border-input"}`}>{assigned && <Check size={10} />}</span>
+                                        <UserAvatar name={assignee.name} image={assignee.image} className="size-6 rounded-full text-[9px]" />
+                                        <span className="min-w-0 flex-1 truncate">{assignee.name}</span>
+                                        {updatingAssigneeId === assignee.id && <LoaderCircle size={12} className="animate-spin" />}
+                                    </button>
+                                })}
+                                {matchingAssignees.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">Nenhum membro encontrado.</p>}
+                            </div>
+                        </> : <p className="text-xs text-muted-foreground">Crie a tarefa antes de atribuir responsáveis.</p>}
                     </section>
                     <section className="mt-6 space-y-3">
                         <div className="flex items-center justify-between gap-3">
