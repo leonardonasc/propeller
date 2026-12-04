@@ -5,6 +5,7 @@ import {
 } from "../schemas/project-members";
 import type { ProjectInvitation } from "../schemas/project-members";
 import { API_BASE_PATH } from "./api";
+import { notifyProjectChanged } from "../realtime/project-realtime";
 
 async function responseError(response: Response, fallback: string) {
     const body: unknown = await response.json();
@@ -51,6 +52,7 @@ export async function removeProjectMember(projectId: string, memberId: string) {
     if (!response.ok) {
         throw new Error(await responseError(response, "Não foi possível remover o membro."));
     }
+    notifyProjectChanged(projectId, "membership", "members");
     return response.json() as Promise<{ success: boolean }>;
 }
 

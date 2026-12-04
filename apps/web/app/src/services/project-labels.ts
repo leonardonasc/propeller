@@ -10,6 +10,7 @@ import type {
     UpdateProjectLabelInput,
 } from "../schemas/project-labels";
 import { API_BASE_PATH } from "./api";
+import { notifyProjectChanged } from "../realtime/project-realtime";
 
 export const projectLabelsQueryKey = (projectId: string) =>
     ["projects", projectId, "labels"] as const;
@@ -54,7 +55,9 @@ export async function createProjectLabel(
     if (!response.ok) {
         throw new Error(await getErrorMessage(response, "Não foi possível criar a etiqueta."));
     }
-    return projectLabelSchema.parse(await response.json());
+    const label = projectLabelSchema.parse(await response.json());
+    notifyProjectChanged(projectId, "change", "labels");
+    return label;
 }
 
 export async function updateProjectLabel(
@@ -75,7 +78,9 @@ export async function updateProjectLabel(
     if (!response.ok) {
         throw new Error(await getErrorMessage(response, "Não foi possível atualizar a etiqueta."));
     }
-    return projectLabelSchema.parse(await response.json());
+    const label = projectLabelSchema.parse(await response.json());
+    notifyProjectChanged(projectId, "change", "labels");
+    return label;
 }
 
 export async function deleteProjectLabel(
@@ -89,4 +94,5 @@ export async function deleteProjectLabel(
     if (!response.ok) {
         throw new Error(await getErrorMessage(response, "Não foi possível excluir a etiqueta."));
     }
+    notifyProjectChanged(projectId, "change", "labels");
 }

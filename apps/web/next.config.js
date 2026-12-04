@@ -1,6 +1,7 @@
 /* global process */
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+    serverExternalPackages: ["ioredis", "ws"],
     rewrites() {
         return [
             {

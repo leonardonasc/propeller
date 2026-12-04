@@ -5,6 +5,7 @@ import type { BulkTaskCompletion, CreateTaskInput, Task, TaskActivity, TaskComme
 import { projectLabelsSchema } from "../schemas/project-labels";
 import type { ProjectLabel } from "../schemas/project-labels";
 import { API_BASE_PATH } from "./api";
+import { notifyProjectChanged } from "../realtime/project-realtime";
 
 export const taskQueryKey = (projectId: string) =>
     ["projects", projectId, "tasks"] as const;
@@ -41,7 +42,9 @@ export async function completeAllTasks(
     if (!response.ok) {
         return throwTaskRequestError(response, "Não foi possível concluir as tarefas.");
     }
-    return bulkTaskCompletionSchema.parse(await response.json());
+    const result = bulkTaskCompletionSchema.parse(await response.json());
+    notifyProjectChanged(projectId);
+    return result;
 }
 
 export async function undoCompleteAllTasks(
@@ -67,6 +70,7 @@ export async function undoCompleteAllTasks(
     if (!response.ok) {
         return throwTaskRequestError(response, "Não foi possível desfazer a conclusão.");
     }
+    notifyProjectChanged(projectId);
 }
 
 export async function createTask(projectId: string, data: CreateTaskInput) {
@@ -83,7 +87,9 @@ export async function createTask(projectId: string, data: CreateTaskInput) {
         throw new Error("Failed to create task");
     }
 
-    return taskSchema.parse(await response.json());
+    const task = taskSchema.parse(await response.json());
+    notifyProjectChanged(projectId);
+    return task;
 }
 export async function getTasks(projectId: string) {
     const response = await fetch(`${API_BASE_PATH}/projects/${projectId}/tasks`, {
@@ -141,7 +147,9 @@ async function changeTaskLabel(
     if (!response.ok) {
         return throwTaskRequestError(response, "Não foi possível atualizar as etiquetas da tarefa.");
     }
-    return projectLabelsSchema.parse(await response.json());
+    const labels = projectLabelsSchema.parse(await response.json());
+    notifyProjectChanged(projectId);
+    return labels;
 }
 
 export function addTaskLabel(
@@ -191,6 +199,8 @@ export async function updateTask(
         "labels" in payload &&
         Array.isArray(payload.labels);
 
+    notifyProjectChanged(projectId);
+
     if (!responseIncludesLabels) {
         return {
             ...updatedTask,
@@ -199,14 +209,6 @@ export async function updateTask(
     }
 
     return updatedTask;
-}
-
-export async function bulkMoveTasks(projectId: string, taskIds: string[], targetColumnId: string): Promise<void> {
-    const response = await fetch(`${API_BASE_PATH}/projects/${projectId}/tasks/bulk-move`, {
-        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ taskIds, targetColumnId }),
-    });
-    if (!response.ok) return throwTaskRequestError(response, "Não foi possível mover as tarefas selecionadas.");
 }
 
 export async function setTaskArchived(
@@ -231,7 +233,9 @@ export async function setTaskArchived(
                 : "Não foi possível restaurar a tarefa.",
         );
     }
-    return taskSchema.parse(await response.json());
+    const task = taskSchema.parse(await response.json());
+    notifyProjectChanged(projectId);
+    return task;
 }
 
 export async function deleteTask(projectId: string, taskId: string) {
@@ -246,6 +250,7 @@ export async function deleteTask(projectId: string, taskId: string) {
     if (!response.ok) {
         throw new Error("Failed to delete task");
     }
+    notifyProjectChanged(projectId);
 
 }
 

@@ -4,12 +4,22 @@ import {
     projectDeletionSchema,
     projectSchema,
 } from "../schemas/project";
-import type { CreateProjectInput, ProjectColumn, ProjectDeletion } from "../schemas/project";
+import type { CreateProjectInput, Project, ProjectColumn, ProjectDeletion } from "../schemas/project";
 import {
     projectColumnOptionsSchema,
     type ProjectColumnOption,
 } from "../schemas/project-column-options";
 import { API_BASE_PATH } from "./api";
+import { notifyProjectChanged } from "../realtime/project-realtime";
+
+export async function getProject(id: string): Promise<Project> {
+    const response = await fetch(`${API_BASE_PATH}/projects/${id}`, {
+        credentials: "include",
+        cache: "no-store",
+    });
+    if (!response.ok) throw new Error("N\u00e3o foi poss\u00edvel atualizar o projeto.");
+    return projectSchema.parse(await response.json());
+}
 
 export async function createProject(data: CreateProjectInput) {
     const body = createProjectSchema.parse(data);
@@ -63,7 +73,9 @@ export async function createProjectColumn(
         throw new Error(message);
     }
 
-    return projectColumnSchema.parse(await response.json());
+    const result = projectColumnSchema.parse(await response.json());
+    notifyProjectChanged(projectId);
+    return result;
 }
 
 export async function renameProjectColumn(
@@ -93,7 +105,9 @@ export async function renameProjectColumn(
         throw new Error(message);
     }
 
-    return projectColumnSchema.parse(await response.json());
+    const result = projectColumnSchema.parse(await response.json());
+    notifyProjectChanged(projectId);
+    return result;
 }
 
 export async function setProjectColumnArchived(
@@ -125,7 +139,9 @@ export async function setProjectColumnArchived(
         throw new Error(message);
     }
 
-    return projectColumnSchema.parse(await response.json());
+    const result = projectColumnSchema.parse(await response.json());
+    notifyProjectChanged(projectId);
+    return result;
 }
 
 export async function deleteProjectColumn(
@@ -152,7 +168,9 @@ export async function deleteProjectColumn(
         throw new Error(message);
     }
 
-    return projectColumnSchema.array().parse(await response.json());
+    const result = projectColumnSchema.array().parse(await response.json());
+    notifyProjectChanged(projectId);
+    return result;
 }
 
 export async function getProjectColumnOptions(): Promise<ProjectColumnOption[]> {
@@ -192,7 +210,9 @@ export async function reorderProjectColumns(
         throw new Error(message);
     }
 
-    return projectColumnSchema.array().parse(await response.json());
+    const result = projectColumnSchema.array().parse(await response.json());
+    notifyProjectChanged(projectId);
+    return result;
 }
 
 export async function updateProject(id: string, data: Partial<CreateProjectInput>) {
@@ -211,7 +231,9 @@ export async function updateProject(id: string, data: Partial<CreateProjectInput
 
     const result: unknown = await response.json();
 
-    return projectSchema.parse(result);
+    const project = projectSchema.parse(result);
+    notifyProjectChanged(id);
+    return project;
 }
 
 export async function deleteProject(id: string): Promise<ProjectDeletion> {
