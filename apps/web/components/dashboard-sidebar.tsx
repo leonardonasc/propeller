@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRef } from "react";
 import { toast } from "sonner";
@@ -163,17 +163,39 @@ export function DashboardSidebar() {
       setIsUserMenuOpen(false);
       return;
     }
-    const rect = userMenuButtonRef.current?.getBoundingClientRect();
-    if (isSidebarCollapsed && window.matchMedia("(min-width: 768px)").matches && rect) {
-      setUserMenuPosition({
-        left: Math.min(rect.right + 8, window.innerWidth - 240),
-        top: Math.max(8, Math.min(rect.bottom - 224, window.innerHeight - 272)),
-      });
-    } else {
-      setUserMenuPosition(null);
-    }
     setIsUserMenuOpen(true);
   };
+
+  useLayoutEffect(() => {
+    if (!isUserMenuOpen) {
+      setUserMenuPosition(null);
+      return;
+    }
+
+    const updateUserMenuPosition = () => {
+      const rect = userMenuButtonRef.current?.getBoundingClientRect();
+      if (!rect) return;
+
+      const width = 224;
+      const height = Math.min(320, window.innerHeight - 16);
+      const isCollapsedDesktop = isSidebarCollapsed && window.matchMedia("(min-width: 768px)").matches;
+      const preferredLeft = isCollapsedDesktop ? rect.right + 8 : rect.left;
+      const left = Math.max(8, Math.min(preferredLeft, window.innerWidth - width - 8));
+      const top = Math.max(8, Math.min(rect.bottom - height, window.innerHeight - height - 8));
+
+      setUserMenuPosition({ left, top });
+    };
+
+    updateUserMenuPosition();
+    window.addEventListener("resize", updateUserMenuPosition);
+    const resizeObserver = new ResizeObserver(updateUserMenuPosition);
+    if (userMenuButtonRef.current) resizeObserver.observe(userMenuButtonRef.current);
+
+    return () => {
+      window.removeEventListener("resize", updateUserMenuPosition);
+      resizeObserver.disconnect();
+    };
+  }, [isSidebarCollapsed, isOpen, isUserMenuOpen]);
 
   const userMenuContent = (
     <div className="w-full rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-xl shadow-black/30">
@@ -423,7 +445,6 @@ export function DashboardSidebar() {
             </button>
 
             {/* Dropdown */}
-            {isUserMenuOpen && !userMenuPosition && <div className="absolute bottom-full left-0 z-[60] mb-2 w-full">{userMenuContent}</div>}
             {isUserMenuOpen && userMenuPosition && typeof document !== "undefined" && createPortal(
               <div className="fixed z-[100] w-56" style={{ left: userMenuPosition.left, top: userMenuPosition.top }}>{userMenuContent}</div>,
               document.body,

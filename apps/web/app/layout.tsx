@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { QueryProvider } from "../components/query-provider";
 import { fontVariables } from "./typography";
 import "./globals.css";
+import "./theme-palettes.css";
 
 export const metadata: Metadata = {
   title: { default: "Propeller | Organize projetos e tarefas", template: "%s | Propeller" },

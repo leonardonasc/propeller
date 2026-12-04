@@ -1,0 +1,23 @@
+#main-app[data-theme="night"] {
+  --background: #080d1a;
+  --foreground: #f8fafc;
+  --card: #0d1424;
+  --card-foreground: #f8fafc;
+  --popover: #0d1424;
+  --popover-foreground: #f8fafc;
+  --primary: #2563eb;
+  --primary-text: #60a5fa;
+  --primary-foreground: #ffffff;
+  --secondary: #151e30;
+  --secondary-foreground: #e2e8f0;
+  --muted: #111a2b;
+  --muted-foreground: #94a3b8;
+  --accent: #1d4ed8;
+  --accent-foreground: #ffffff;
+  --border: #1e293b;
+  --input: #1e293b;
+  --ring: #3b82f6;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #f87171;
+}
