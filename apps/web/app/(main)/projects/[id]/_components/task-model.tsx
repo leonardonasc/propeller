@@ -118,11 +118,12 @@ interface TaskModalProps {
     columns: ProjectColumn[];
     initialColumnId: string;
     projectLabels: ProjectLabel[];
+    availableAssignees: { id: string; name: string; image: string | null }[];
     task?: Task | null
 }
 const initialForm: TaskFormData = { title: "", description: "", priority: "low", status: "todo", dueDate: null }
 
-export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete, plan, onTaskUpdated, columns, initialColumnId, projectLabels, task }: TaskModalProps) {
+export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete, plan, onTaskUpdated, columns, initialColumnId, projectLabels, availableAssignees, task }: TaskModalProps) {
     const [form, setForm] = useState<TaskFormData>(initialForm)
     const [savedDescription, setSavedDescription] = useState("")
     const [descriptionBaseUpdatedAt, setDescriptionBaseUpdatedAt] = useState<string | null>(null)
@@ -145,6 +146,7 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
     const [isDeletingComment, setIsDeletingComment] = useState(false)
     const [isLabelPickerOpen, setIsLabelPickerOpen] = useState(false)
     const [updatingLabelId, setUpdatingLabelId] = useState<string | null>(null)
+    const [updatingAssigneeId, setUpdatingAssigneeId] = useState<string | null>(null)
     const isEditing = Boolean(task)
     const descriptionLimit = getTaskDescriptionLimit(plan)
     const { data: session } = authClient.useSession()
@@ -157,6 +159,10 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
         : null
     const storageErrorNotified = useRef(false)
     const initializedTaskKey = useRef<string | null>(null)
+    const autosaveTimers = useRef<Partial<Record<"status" | "priority" | "dueDate", ReturnType<typeof setTimeout>>>>({})
+    const autosaveQueue = useRef<Promise<void>>(Promise.resolve())
+    const autosaveFailures = useRef(new Set<string>())
+    const titleSave = useRef<{ value: string; promise: Promise<boolean> } | null>(null)
 
     useEffect(() => {
         if (!open) {
@@ -429,6 +435,17 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                 return;
             }
         }
+        if (task) {
+            await new Promise((resolve) => setTimeout(resolve, 275));
+            await autosaveQueue.current;
+            if (autosaveFailures.current.size > 0) {
+                toast.error("Uma ou mais alterações ainda não foram salvas. Tente novamente antes de fechar.");
+                return;
+            }
+            if (!(await persistTitle(form.title.trim()))) return;
+            onClose();
+            return;
+        }
         const succeeded = await onSubmit({
             ...form,
             title: form.title.trim(),
@@ -501,6 +518,60 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
         }
     }
 
+    async function toggleAssignee(userId: string) {
+        if (!task || updatingAssigneeId) return;
+        setUpdatingAssigneeId(userId);
+        const currentIds = task.assignees.map((assignee) => assignee.id);
+        const assignedUserIds = currentIds.includes(userId)
+            ? currentIds.filter((id) => id !== userId)
+            : [...currentIds, userId];
+        try {
+            const updatedTask = await updateTask(projectId, task.id, { assignedUserIds });
+            setDescriptionBaseUpdatedAt(updatedTask.updatedAt.toISOString());
+            onTaskUpdated(updatedTask);
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Não foi possível atualizar os responsáveis.");
+        } finally {
+            setUpdatingAssigneeId(null);
+        }
+    }
+
+    function autosaveField(field: "status" | "priority" | "dueDate", value: string | Date | null) {
+        if (!task) return;
+        const timer = autosaveTimers.current[field];
+        if (timer) clearTimeout(timer);
+        autosaveTimers.current[field] = setTimeout(() => {
+            autosaveQueue.current = autosaveQueue.current.catch(() => undefined).then(async () => {
+                try {
+                    const updatedTask = await updateTask(projectId, task.id, { [field]: value } as import("../../../../src/schemas/tasks").UpdateTaskInput);
+                    autosaveFailures.current.delete(field);
+                    if (!hasDescriptionDraft && !isEditingDescription) setDescriptionBaseUpdatedAt(updatedTask.updatedAt.toISOString());
+                    onTaskUpdated(updatedTask);
+                } catch (error) {
+                    autosaveFailures.current.add(field);
+                    toast.error(error instanceof Error ? error.message : "Não foi possível salvar a alteração.");
+                }
+            });
+        }, 250);
+    }
+
+    async function persistTitle(value: string) {
+        if (!task || !value || value === task.title) return true;
+        if (titleSave.current?.value === value) return titleSave.current.promise;
+        const promise = updateTask(projectId, task.id, { title: value }).then((updatedTask) => {
+            setDescriptionBaseUpdatedAt(updatedTask.updatedAt.toISOString());
+            onTaskUpdated(updatedTask);
+            return true;
+        }).catch((error: unknown) => {
+            toast.error(error instanceof Error ? error.message : "N\u00e3o foi poss\u00edvel salvar o t\u00edtulo.");
+            return false;
+        }).finally(() => {
+            if (titleSave.current?.value === value) titleSave.current = null;
+        });
+        titleSave.current = { value, promise };
+        return promise;
+    }
+
     return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
         <div role="dialog" aria-modal="true" aria-labelledby="task-modal-title" className="flex max-h-[min(88dvh,820px)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl">
             <header className="flex shrink-0 items-center justify-between border-b border-border px-5 py-3 sm:px-7">
@@ -510,7 +581,7 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
             <div className="grid min-h-0 flex-1 md:grid-cols-[1.2fr_0.88fr]">
                 <form onSubmit={handleSubmit} className="flex min-h-0 flex-col overflow-y-auto p-5 sm:p-7">
                     <h2 id="task-modal-title" className="mb-5 text-xl font-semibold">{isEditing ? "Editar tarefa" : "Nova tarefa"}</h2>
-                    <div className="space-y-2"><label htmlFor="task-title" className="text-sm font-medium">Título</label><input id="task-title" autoFocus required maxLength={100} value={form.title} onChange={(e) => setForm((v) => ({...v,title:e.target.value}))} placeholder="Ex.: Criar página de login" className="w-full rounded-lg border border-input bg-background px-3.5 py-3 text-base font-medium outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"/></div>
+                    <div className="space-y-2"><label htmlFor="task-title" className="text-sm font-medium">Título</label><input id="task-title" autoFocus required maxLength={50} value={form.title} onChange={(e) => setForm((v) => ({...v,title:e.target.value}))} onBlur={(e) => { if (task) void persistTitle(e.target.value.trim()); }} placeholder="Ex.: Criar página de login" className="w-full rounded-lg border border-input bg-background px-3.5 py-3 text-base font-medium outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"/></div>
                     <section className="mt-5 space-y-3">
                         <div className="flex items-center justify-between gap-3">
                             <h3 className="flex items-center gap-2 text-sm font-semibold"><Tag size={15}/>Etiquetas</h3>
@@ -533,6 +604,16 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                                     })}
                                 </div>}
                         </> : <p className="text-xs text-muted-foreground">Salve a tarefa antes de associar etiquetas.</p>}
+                    </section>
+                    <section className="mt-5 space-y-3">
+                        <h3 className="text-sm font-semibold">Responsáveis</h3>
+                        {isEditing ? availableAssignees.map((assignee) => {
+                            const assigned = task?.assignees.some((item) => item.id === assignee.id) ?? false;
+                            return <button key={assignee.id} type="button" role="checkbox" aria-checked={assigned} disabled={updatingAssigneeId !== null} onClick={() => void toggleAssignee(assignee.id)} className="mr-2 inline-flex items-center gap-2 rounded-lg border border-border px-2.5 py-1.5 text-xs hover:bg-secondary disabled:opacity-60">
+                                <UserAvatar name={assignee.name} image={assignee.image} className="size-6 rounded-full text-[9px]" />
+                                {assignee.name}{updatingAssigneeId === assignee.id && <LoaderCircle size={12} className="animate-spin" />}
+                            </button>;
+                        }) : <p className="text-xs text-muted-foreground">Crie a tarefa antes de atribuir responsáveis.</p>}
                     </section>
                     <section className="mt-6 space-y-3">
                         <div className="flex items-center justify-between gap-3">
@@ -572,13 +653,13 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                         </div>
                     </section>
                     <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                        <label className="space-y-2 text-sm font-medium">Coluna<select value={form.status} onChange={(e) => setForm((v) => ({...v,status:e.target.value}))} className="select-control block w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal">{columns.map((column) => <option key={column.id} value={column.id}>{column.name}</option>)}</select></label>
-                        <label className="space-y-2 text-sm font-medium">Prioridade<select value={form.priority} onChange={(e) => setForm((v) => ({...v,priority:e.target.value as TaskFormData["priority"]}))} className="select-control block w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"><option value="low">Baixa</option><option value="medium">Média</option><option value="high">Alta</option></select></label>
-                        <div className="space-y-2 text-sm font-medium sm:col-span-2"><label htmlFor="task-due-date">Data de entrega</label><div className="flex items-center gap-3"><DatePicker id="task-due-date" selected={form.dueDate} onChange={(date: Date | null) => setForm((v) => ({...v,dueDate:date}))} dateFormat="dd/MM/yyyy" placeholderText="Selecione uma data" className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm font-normal"/><button type="button" onClick={() => setForm((v) => ({...v,dueDate:null}))} className="text-sm text-muted-foreground hover:text-primary">Limpar</button></div></div>
+                        <label className="space-y-2 text-sm font-medium">Coluna<select value={form.status} onChange={(e) => { setForm((v) => ({...v,status:e.target.value})); autosaveField("status", e.target.value); }} className="select-control block w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal">{columns.map((column) => <option key={column.id} value={column.id}>{column.name}</option>)}</select></label>
+                        <label className="space-y-2 text-sm font-medium">Prioridade<select value={form.priority} onChange={(e) => { const priority = e.target.value as TaskFormData["priority"]; setForm((v) => ({...v,priority})); autosaveField("priority", priority); }} className="select-control block w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"><option value="low">Baixa</option><option value="medium">Média</option><option value="high">Alta</option></select></label>
+                        <div className="space-y-2 text-sm font-medium sm:col-span-2"><label htmlFor="task-due-date">Data de entrega</label><div className="flex items-center gap-3"><DatePicker id="task-due-date" selected={form.dueDate} onChange={(date: Date | null) => { setForm((v) => ({...v,dueDate:date})); autosaveField("dueDate", date); }} dateFormat="dd/MM/yyyy" placeholderText="Selecione uma data" className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm font-normal"/><button type="button" onClick={() => { setForm((v) => ({...v,dueDate:null})); autosaveField("dueDate", null); }} className="text-sm text-muted-foreground hover:text-primary">Limpar</button></div></div>
                     </div>
                     <footer className="mt-auto flex flex-col-reverse justify-between gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:mt-7">
                         {isEditing && onDelete ? <button type="button" onClick={handleDelete} disabled={isDeleting} className="inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-danger hover:bg-danger/10 disabled:opacity-50">{isDeleting ? <LoaderCircle size={16} className="animate-spin"/> : <Trash2 size={16}/>}Excluir tarefa</button> : <span/>}
-                        <div className="flex justify-end gap-2"><button type="button" onClick={onClose} className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary">Cancelar</button><button type="submit" disabled={!form.title.trim() || updatingLabelId !== null} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 disabled:opacity-50">{isEditing ? "Salvar alterações" : "Criar tarefa"}</button></div>
+                        <div className="flex justify-end gap-2"><button type="button" onClick={onClose} className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary">Cancelar</button><button type="submit" disabled={!form.title.trim() || updatingLabelId !== null} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 disabled:opacity-50">{isEditing ? "Fechar" : "Criar tarefa"}</button></div>
                     </footer>
                 </form>
                 <aside className="flex min-h-[260px] min-w-0 flex-col border-t border-border bg-background/40 md:min-h-0 md:border-l md:border-t-0">

@@ -201,6 +201,14 @@ export async function updateTask(
     return updatedTask;
 }
 
+export async function bulkMoveTasks(projectId: string, taskIds: string[], targetColumnId: string): Promise<void> {
+    const response = await fetch(`${API_BASE_PATH}/projects/${projectId}/tasks/bulk-move`, {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ taskIds, targetColumnId }),
+    });
+    if (!response.ok) return throwTaskRequestError(response, "Não foi possível mover as tarefas selecionadas.");
+}
+
 export async function setTaskArchived(
     projectId: string,
     taskId: string,

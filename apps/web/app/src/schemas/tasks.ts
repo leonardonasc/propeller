@@ -30,6 +30,8 @@ export function createTaskSchemaForPlan(plan: TaskPlan) {
 export function updateTaskSchemaForPlan(plan: TaskPlan) {
     return createTaskSchemaForPlan(plan).partial().extend({
         expectedUpdatedAt: z.string().optional(),
+        assignedUserIds: z.array(z.string()).optional(),
+        completedAt: z.coerce.date().nullable().optional(),
     });
 }
 
@@ -45,8 +47,10 @@ export const taskSchema = z.object({
     priority: z.enum(['low', 'medium', 'high']),
     dueDate: z.coerce.date().nullable(),
     archivedAt: z.coerce.date().nullable(),
+    completedAt: z.coerce.date().nullable(),
     projectId: z.string(),
     labels: z.array(projectLabelSchema).default([]),
+    assignees: z.array(z.object({ id: z.string(), name: z.string(), image: z.string().nullable() })).default([]),
     createdAt: z.coerce.date(),
     updatedAt: z.coerce.date(),
 });

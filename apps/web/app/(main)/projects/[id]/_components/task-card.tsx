@@ -1,9 +1,10 @@
 "use client"
 
-import { Archive, ArchiveRestore, CalendarDays, CircleCheck, Circle } from "lucide-react"
+import { Archive, ArchiveRestore, CalendarDays, CircleCheck, Circle, Check } from "lucide-react"
 import { useSortable } from "@dnd-kit/sortable"
 import type { Task } from "../../../../src/schemas/tasks"
 import ProjectLabelBadge from "./project-label-badge"
+import { UserAvatar } from "../../../../../components/user-avatar"
 
 interface TaskCardProps {
     task: Task
@@ -15,9 +16,12 @@ interface TaskCardProps {
     isOverlay?: boolean
     disableDrag?: boolean
     compact?: boolean
+    selectionMode?: boolean
+    selected?: boolean
+    onToggleSelection?: (task: Task) => void
 }
 
-export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive, onRestore, isOverlay = false, disableDrag = false, compact = false }: TaskCardProps) {
+export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive, onRestore, isOverlay = false, disableDrag = false, compact = false, selectionMode = false, selected = false, onToggleSelection }: TaskCardProps) {
     const {
         attributes,
         listeners,
@@ -25,7 +29,7 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
         transform,
         transition,
         isDragging,
-    } = useSortable({ id: task.id, disabled: isOverlay || disableDrag })
+    } = useSortable({ id: task.id, disabled: isOverlay || disableDrag || selectionMode })
 
     return (
         <article
@@ -43,12 +47,15 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
             {...listeners}
             tabIndex={isOverlay ? -1 : 0}
             onClick={() => {
-                if (!isOverlay) onEdit(task);
+                if (isOverlay) return;
+                if (selectionMode) onToggleSelection?.(task);
+                else onEdit(task);
             }}
             onKeyDown={(event) => {
                 if (!isOverlay && event.target === event.currentTarget && event.key === "Enter") {
                     event.preventDefault();
-                    onEdit(task);
+                    if (selectionMode) onToggleSelection?.(task);
+                    else onEdit(task);
                     return;
                 }
                 listeners?.onKeyDown?.(event);
@@ -58,6 +65,7 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
                 }`}
         >
             <div className="flex items-start justify-between gap-3">
+                {selectionMode && !isOverlay && <button type="button" aria-label={`${selected ? "Desmarcar" : "Selecionar"} ${task.title}`} aria-pressed={selected} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onToggleSelection?.(task); }} className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded border ${selected ? "border-primary bg-primary text-primary-foreground" : "border-input text-transparent"}`}><Check size={13}/></button>}
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                     {task.labels.length > 0 && (
                         <div className="mb-1 flex flex-wrap items-center gap-1.5">
@@ -78,7 +86,7 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
 
 
                 <div className="flex shrink-0 items-center gap-1">
-                    {onComplete && !isOverlay && (
+                    {!selectionMode && onComplete && !task.completedAt && !isOverlay && (
                         <button
                             type="button"
                             onPointerDown={(event) => event.stopPropagation()}
@@ -93,7 +101,7 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
                             <CircleCheck size={17} />
                         </button>
                     )}
-                    {onReopen && !isOverlay && (
+                    {!selectionMode && onReopen && task.completedAt && !isOverlay && (
                         <button
                             type="button"
                             onPointerDown={(event) => event.stopPropagation()}
@@ -105,10 +113,10 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
                             title="Reabrir tarefa"
                             className="rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
                         >
-                            <Circle size={17} />
+                        <Circle size={17} />
                         </button>
                     )}
-                    {onArchive && !isOverlay && (
+                    {!selectionMode && onArchive && !isOverlay && (
                         <button
                             type="button"
                             onPointerDown={(event) => event.stopPropagation()}
@@ -123,7 +131,7 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
                             <Archive size={16} aria-hidden="true" />
                         </button>
                     )}
-                    {onRestore && !isOverlay && (
+                    {!selectionMode && onRestore && !isOverlay && (
                         <button
                             type="button"
                             onPointerDown={(event) => event.stopPropagation()}
@@ -145,6 +153,15 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
                 <p className={`${compact ? "mt-1 line-clamp-1" : "mt-2 line-clamp-3"} whitespace-pre-line text-xs leading-5 text-muted-foreground`}>
                     {task.description}
                 </p>
+            )}
+
+            {task.assignees.length > 0 && (
+                <div className="mt-2 flex -space-x-2" aria-label={`Responsáveis: ${task.assignees.map((assignee) => assignee.name).join(", ")}`}>
+                    {task.assignees.slice(0, 4).map((assignee) => (
+                        <UserAvatar key={assignee.id} name={assignee.name} image={assignee.image} className="size-6 rounded-full border-2 border-background text-[9px]" />
+                    ))}
+                    {task.assignees.length > 4 && <span className="grid size-6 place-items-center rounded-full border-2 border-background bg-secondary text-[9px] font-semibold">+{task.assignees.length - 4}</span>}
+                </div>
             )}
 
             {task.dueDate && (

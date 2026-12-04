@@ -23,10 +23,12 @@ import {
     updateTask,
     completeAllTasks,
     undoCompleteAllTasks,
+    bulkMoveTasks,
 } from "../../../../src/services/tasks";
 import {
     Archive,
     ArchiveRestore,
+    ArrowRightLeft,
     CheckCheck,
     ChevronLeft,
     Circle,
@@ -86,6 +88,7 @@ import {
 } from "../../../../src/services/project-labels";
 import { getProjectColumnIcon } from "../../../../src/utils/project-column-options";
 import { NotificationCenter } from "../../../../../components/notification-center";
+import { getProjectMembers } from "../../../../src/services/project-members";
 import {
     DEFAULT_COLUMN_TASK_FILTERS,
     filterAndSortColumnTasks,
@@ -129,7 +132,6 @@ interface ProjectWorkspaceProps {
 const columnStyles: Record<string, Pick<ColumnView, "icon" | "color">> = {
     todo: { icon: Circle, color: "#94a3b8" },
     in_progress: { icon: Clock3, color: "#3b82f6" },
-    completed: { icon: CircleCheck, color: "#22c55e" },
 };
 
 interface TaskColumnProps {
@@ -1041,7 +1043,7 @@ export default function ProjectWorkspace({
     const selectableColorOptions = columnOptions.filter(
         (option) => option.kind === "color" && option.enabled,
     );
-    const [taskView, setTaskView] = useState<"board" | "completed">("board");
+    const [taskView, setTaskView] = useState<"board" | "archived">("board");
     const [isMobileControlsOpen, setIsMobileControlsOpen] = useState(false);
     const mobileControlsRef = useRef<HTMLDivElement>(null);
     const mobileControlsTriggerRef = useRef<HTMLButtonElement>(null);
@@ -1086,6 +1088,16 @@ export default function ProjectWorkspace({
         queryKey: projectLabelsQueryKey(project.id),
         queryFn: () => getProjectLabels(project.id),
     });
+    const projectMembersQuery = useQuery({
+        queryKey: ["projects", project.id, "members"],
+        queryFn: () => getProjectMembers(project.id),
+    });
+    const availableAssignees = projectMembersQuery.data
+        ? [
+            { id: projectMembersQuery.data.owner.id, name: projectMembersQuery.data.owner.name, image: projectMembersQuery.data.owner.image },
+            ...projectMembersQuery.data.members.map(({ userId, name, image }) => ({ id: userId, name, image })),
+        ]
+        : [];
     const projectLabels = projectLabelsQuery.data ?? EMPTY_PROJECT_LABELS;
     const availableLabelIds = useMemo(
         () => new Set(projectLabels.map((label) => label.id)),
@@ -1199,6 +1211,13 @@ export default function ProjectWorkspace({
     const [isMembersModalOpen, setIsMembersModalOpen] = useState(false);
     const [selectedProject, setSelectedProject] = useState<Project | null>(null);
     const [selectedTask, setSelectedTask] = useState<Task | null>(null);
+    const [isTaskSelectionMode, setIsTaskSelectionMode] = useState(false);
+    const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
+    const [bulkMoveTarget, setBulkMoveTarget] = useState("");
+    const [isBulkMoving, setIsBulkMoving] = useState(false);
+    const [quickCreateColumnId, setQuickCreateColumnId] = useState<string | null>(null);
+    const [quickCreateTitle, setQuickCreateTitle] = useState("");
+    const [isQuickCreating, setIsQuickCreating] = useState(false);
     const [newTaskColumnId, setNewTaskColumnId] = useState("todo");
     const taskModalColumns = useMemo(
         () =>
@@ -1251,11 +1270,7 @@ export default function ProjectWorkspace({
         [tasks],
     );
     const archivedColumns = columns.filter((column) => column.archivedAt);
-    const visibleColumns = columns.filter((column) =>
-        taskView === "completed"
-            ? column.id === "completed"
-            : column.id !== "completed" && !column.archivedAt,
-    );
+    const visibleColumns = columns.filter((column) => !column.archivedAt);
     const tasksByStatus = useMemo(() => {
         const grouped: Record<string, Task[]> = Object.fromEntries(
             columns.map((column) => [column.id, []]),
@@ -1291,30 +1306,72 @@ export default function ProjectWorkspace({
             ),
         [archivedTasks, selectedLabelIds],
     );
-    const completedTaskCount = filteredTasksByStatus.completed?.length ?? 0;
     const archivedTaskCount = filteredArchivedTasks.length;
     const completingColumn = columns.find((column) => column.id === columnToCompleteAll);
     const completingTaskCount = columnToCompleteAll
-        ? tasksByStatus[columnToCompleteAll]?.length ?? 0
+        ? tasksByStatus[columnToCompleteAll]?.filter((task) => !task.completedAt).length ?? 0
         : 0;
     const deletingColumnTaskCount = columnToDelete
         ? tasksByStatus[columnToDelete.id]?.length ?? 0
         : 0;
 
-    async function changeTaskStatus(task: Task, status: TaskStatus) {
+    async function changeTaskStatus(task: Task, completed: boolean) {
         const previousTasks = tasks;
         setTasks((items) =>
-            items.map((item) => item.id === task.id ? { ...item, status } : item),
+            items.map((item) => item.id === task.id ? { ...item, completedAt: completed ? new Date() : null } : item),
         );
 
         try {
-            await updateTask(project.id, task.id, { status });
+            const updatedTask = await updateTask(project.id, task.id, { completedAt: completed ? new Date() : null });
+            setTasks((items) => items.map((item) => item.id === updatedTask.id ? updatedTask : item));
             void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
-            toast.success(status === "completed" ? "Tarefa concluída." : "Tarefa reaberta.");
+            toast.success(completed ? "Tarefa concluída." : "Tarefa reaberta.");
         } catch {
             setTasks(previousTasks);
             void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
             toast.error("Não foi possível atualizar o status da tarefa.");
+        }
+    }
+
+    async function moveSelectedTasks() {
+        if (!selectedTaskIds.length || !bulkMoveTarget || isBulkMoving) return;
+        setIsBulkMoving(true);
+        try {
+            await bulkMoveTasks(project.id, selectedTaskIds, bulkMoveTarget);
+            let nextPosition = Math.max(-1, ...tasks.filter((task) => task.status === bulkMoveTarget).map((task) => task.position)) + 1;
+            const positions = new Map(selectedTaskIds.map((id) => [id, nextPosition++]));
+            setTasks((items) => items.map((task) => positions.has(task.id) ? { ...task, status: bulkMoveTarget, position: positions.get(task.id)! } : task));
+            setSelectedTaskIds([]);
+            setIsTaskSelectionMode(false);
+            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+            toast.success(`${selectedTaskIds.length} ${selectedTaskIds.length === 1 ? "tarefa movida" : "tarefas movidas"}.`);
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Não foi possível mover as tarefas selecionadas.");
+            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+        } finally {
+            setIsBulkMoving(false);
+        }
+    }
+
+    function startQuickCreate(columnId: string) {
+        setQuickCreateColumnId(columnId);
+        setQuickCreateTitle("");
+    }
+
+    async function submitQuickCreate() {
+        const title = quickCreateTitle.trim();
+        const status = quickCreateColumnId;
+        if (!title || title.length > 50 || !status || isQuickCreating) return;
+        setIsQuickCreating(true);
+        try {
+            const created = await createTask(project.id, { title, status, priority: "low", projectId: project.id, dueDate: null });
+            setTasks((items) => [...items, created]);
+            setQuickCreateTitle("");
+            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+        } catch {
+            toast.error("Não foi possível criar a tarefa. O título continua no campo.");
+        } finally {
+            setIsQuickCreating(false);
         }
     }
 
@@ -1368,8 +1425,7 @@ export default function ProjectWorkspace({
                     return snapshot
                         ? {
                             ...task,
-                            status: snapshot.previousStatus,
-                            position: snapshot.previousPosition,
+                            completedAt: null,
                             updatedAt: new Date(),
                         }
                         : task;
@@ -1385,7 +1441,7 @@ export default function ProjectWorkspace({
     async function confirmCompleteAll() {
         const columnId = columnToCompleteAll;
         if (!columnId || isCompletingAll) return;
-        const columnTaskCount = tasksByStatus[columnId]?.length ?? 0;
+        const columnTaskCount = tasksByStatus[columnId]?.filter((task) => !task.completedAt).length ?? 0;
         if (columnTaskCount === 0) {
             setColumnToCompleteAll(null);
             return;
@@ -1401,18 +1457,14 @@ export default function ProjectWorkspace({
                 return;
             }
 
-            const completedTasks = new Map(
-                completion.tasks.map((task) => [task.id, task.completedPosition]),
-            );
+            const completedTasks = new Set(completion.tasks.map((task) => task.id));
             setTasks((items) =>
                 items.map((task) => {
-                    const position = completedTasks.get(task.id);
-                    return position === undefined
+                    return !completedTasks.has(task.id)
                         ? task
                         : {
                             ...task,
-                            status: "completed",
-                            position,
+                            completedAt: completion.completedAt,
                             updatedAt: completion.completedAt,
                         };
                 }),
@@ -1435,7 +1487,7 @@ export default function ProjectWorkspace({
         }
     }
 
-    function selectTaskView(view: "board" | "completed") {
+    function selectTaskView(view: "board" | "archived") {
         setTaskView(view);
         setIsMobileControlsOpen(false);
         setIsArchiveMenuOpen(false);
@@ -1448,7 +1500,7 @@ export default function ProjectWorkspace({
         setNewTaskColumnId(
             columnId ??
                 columns.find(
-                    (column) => column.id !== "completed" && !column.archivedAt,
+                    (column) => !column.archivedAt,
                 )?.id ??
                 "todo",
         );
@@ -2072,7 +2124,7 @@ export default function ProjectWorkspace({
                                 <button
                                     type="button"
                                     role="menuitem"
-                                    onClick={() => selectTaskView("completed")}
+                                    onClick={() => selectTaskView("archived")}
                                     className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition hover:bg-secondary"
                                 >
                                     <span className="flex items-center gap-2">
@@ -2131,7 +2183,16 @@ export default function ProjectWorkspace({
                     )}
                     <button
                         type="button"
-                        onClick={() => openCreateModal()}
+                        onClick={() => { setIsTaskSelectionMode(true); setSelectedTaskIds([]); setBulkMoveTarget(columns.find((column) => !column.archivedAt)?.id ?? ""); }}
+                        aria-label="Selecionar tarefas para movimentação em lote"
+                        title="Mover tarefas"
+                        className="grid size-8 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground md:size-10"
+                    >
+                        <ArrowRightLeft size={16} aria-hidden="true" />
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => startQuickCreate(columns.find((column) => !column.archivedAt)?.id ?? "todo")}
                         disabled={taskQuery.isPending}
                         aria-label="Nova tarefa"
                         title="Nova tarefa"
@@ -2178,17 +2239,6 @@ export default function ProjectWorkspace({
                                 >
                                     Quadro
                                 </button>
-                                <button
-                                    type="button"
-                                    aria-pressed={taskView === "completed"}
-                                    onClick={() => selectTaskView("completed")}
-                                    className={`flex min-h-11 w-full items-center justify-between rounded-lg border px-3 py-2 text-sm font-medium transition md:min-h-10 md:w-auto md:justify-start ${taskView === "completed" ? "border-primary/50 bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:bg-secondary"}`}
-                                >
-                                    Concluídas
-                                    <span className="ml-2 rounded bg-secondary px-1.5 py-0.5 text-xs">
-                                        {completedTaskCount}
-                                    </span>
-                                </button>
                             </div>
                             <ProjectLabelFilter
                                 projectId={project.id}
@@ -2204,6 +2254,17 @@ export default function ProjectWorkspace({
                     </div>
                 </div>
             </div>
+
+            {isTaskSelectionMode && (
+                <div className="flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3 sm:flex-row sm:items-center">
+                    <span className="text-sm font-medium">{selectedTaskIds.length} tarefas selecionadas</span>
+                    <select aria-label="Coluna de destino" value={bulkMoveTarget} onChange={(event) => setBulkMoveTarget(event.target.value)} className="select-control min-h-10 flex-1 px-3">
+                        {columns.filter((column) => !column.archivedAt).map((column) => <option key={column.id} value={column.id}>{column.name}</option>)}
+                    </select>
+                    <button type="button" onClick={() => void moveSelectedTasks()} disabled={!selectedTaskIds.length || !bulkMoveTarget || isBulkMoving} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{isBulkMoving ? "Movendo..." : "Mover tarefas"}</button>
+                    <button type="button" onClick={() => { setIsTaskSelectionMode(false); setSelectedTaskIds([]); }} className="rounded-lg border border-border px-3 py-2 text-sm hover:bg-secondary">Cancelar</button>
+                </div>
+            )}
 
             {error && (
                 <p role="alert" className="rounded-lg border border-danger/20 bg-danger/10 px-4 py-3 text-sm text-danger">
@@ -2384,15 +2445,11 @@ export default function ProjectWorkspace({
                                         columnName={column.name}
                                         canManage={isOwner}
                                         canDelete={isOwner && column.isCustom}
-                                        canArchive={column.isCustom && column.id !== "completed"}
+                                        canArchive={column.isCustom}
                                         canAddTask={taskView === "board"}
-                                        canCompleteAll={
-                                            taskView === "board" &&
-                                            column.id !== "completed" &&
-                                            columnTasks.length > 0
-                                        }
+                                        canCompleteAll={taskView === "board" && columnTasks.some((task) => !task.completedAt)}
                                         isCompletingAll={isCompletingAll || taskQuery.isPending}
-                                        onAddTask={() => openCreateModal(column.id)}
+                                        onAddTask={() => startQuickCreate(column.id)}
                                         onCompleteAll={() => setColumnToCompleteAll(column.id)}
                                         onArchive={() => void changeColumnArchivedState(column, true)}
                                         onEdit={(focus) =>
@@ -2404,6 +2461,16 @@ export default function ProjectWorkspace({
                                     />
                                 </div>
                             </div>
+
+                            {quickCreateColumnId === column.id && taskView === "board" && (
+                                <form className="mb-3 space-y-2" onSubmit={(event) => { event.preventDefault(); void submitQuickCreate(); }}>
+                                    <input autoFocus aria-label="Título da nova tarefa" maxLength={50} value={quickCreateTitle} onChange={(event) => setQuickCreateTitle(event.target.value)} placeholder="Digite o título da tarefa" className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus:border-primary" onKeyDown={(event) => { if (event.key === "Escape") { setQuickCreateColumnId(null); setQuickCreateTitle(""); } }} />
+                                    <div className="flex justify-end gap-2">
+                                        <button type="button" onClick={() => { setQuickCreateColumnId(null); setQuickCreateTitle(""); }} className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-secondary">Cancelar</button>
+                                        <button type="submit" disabled={!quickCreateTitle.trim() || isQuickCreating} className="rounded-md bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground disabled:opacity-50">Adicionar</button>
+                                    </div>
+                                </form>
+                            )}
 
                             {/* Task cards */}
                             <SortableContext
@@ -2417,10 +2484,13 @@ export default function ProjectWorkspace({
                                                 key={task.id}
                                                 task={task}
                                                 onEdit={openEditModal}
-                                                onComplete={taskView === "board" ? (item) => void changeTaskStatus(item, "completed") : undefined}
-                                                onReopen={taskView === "completed" ? (item) => void changeTaskStatus(item, "todo") : undefined}
+                                                onComplete={(item) => void changeTaskStatus(item, true)}
+                                                onReopen={(item) => void changeTaskStatus(item, false)}
                                                 onArchive={(item) => void changeTaskArchivedState(item, true)}
-                                                disableDrag={disableTaskDrag}
+                                                disableDrag={disableTaskDrag || isTaskSelectionMode}
+                                                selectionMode={isTaskSelectionMode}
+                                                selected={selectedTaskIds.includes(task.id)}
+                                                onToggleSelection={(item) => setSelectedTaskIds((ids) => ids.includes(item.id) ? ids.filter((id) => id !== item.id) : [...ids, item.id])}
                                             />
                                         ))
                                     ) : (
@@ -2440,7 +2510,7 @@ export default function ProjectWorkspace({
                             )}
                         </TaskColumn>;
                             })}
-                            {taskView === "completed" && (
+                            {taskView === "archived" && (
                                 <section
                                     aria-label="Tarefas e colunas arquivadas"
                                     className="flex h-fit max-h-full w-[min(88vw,22rem)] max-w-full shrink-0 min-h-0 min-w-0 flex-col rounded-xl border border-border bg-card p-3"
@@ -2508,7 +2578,8 @@ export default function ProjectWorkspace({
                                                                 key={task.id}
                                                                 task={task}
                                                                 onEdit={openEditModal}
-                                                                onComplete={(item) => void changeTaskStatus(item, "completed")}
+                                                                onComplete={(item) => void changeTaskStatus(item, true)}
+                                                                onReopen={(item) => void changeTaskStatus(item, false)}
                                                                 onArchive={(item) => void changeTaskArchivedState(item, true)}
                                                                 compact
                                                                 disableDrag
@@ -2587,6 +2658,7 @@ export default function ProjectWorkspace({
                 columns={taskModalColumns}
                 initialColumnId={newTaskColumnId}
                 projectLabels={projectLabels}
+                availableAssignees={availableAssignees}
                 task={selectedTask}
                 onClose={closeModal}
                 onSubmit={handleSubmitTask}
@@ -2797,7 +2869,7 @@ export default function ProjectWorkspace({
                             Concluir todas as tarefas desta coluna?
                         </h2>
                         <p id="complete-all-description" className="mt-2 text-sm leading-6 text-muted-foreground">
-                            {completingTaskCount} {completingTaskCount === 1 ? "tarefa aberta será movida" : "tarefas abertas serão movidas"} da coluna {completingColumn.name} para Concluídas. Você poderá desfazer por 10 segundos.
+                            {completingTaskCount} {completingTaskCount === 1 ? "tarefa será concluída" : "tarefas serão concluídas"} na coluna {completingColumn.name}. Você poderá desfazer por 10 segundos.
                         </p>
                         <div className="mt-6 flex justify-end gap-2">
                             <button

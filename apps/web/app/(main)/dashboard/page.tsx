@@ -12,9 +12,9 @@ const dateLabel = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "sho
 export default async function DashboardPage() {
   const [user, projects] = await Promise.all([getUser(), getProjects()]);
   const tasks = projects.flatMap((project) => (project.tasks ?? []).map((task) => ({ ...task, projectName: project.name, projectId: project.id })));
-  const completed = tasks.filter((task) => task.status === "completed").length;
-  const dueTasks = tasks.filter((task) => task.status !== "completed" && task.dueDate && task.dueDate.getTime() <= Date.now());
-  const upcomingTasks = tasks.filter((task) => task.status !== "completed" && task.dueDate && task.dueDate.getTime() > Date.now())
+  const completed = tasks.filter((task) => task.completedAt !== null).length;
+  const dueTasks = tasks.filter((task) => !task.completedAt && task.dueDate && task.dueDate.getTime() <= Date.now());
+  const upcomingTasks = tasks.filter((task) => !task.completedAt && task.dueDate && task.dueDate.getTime() > Date.now())
     .sort((a, b) => a.dueDate!.getTime() - b.dueDate!.getTime()).slice(0, 5);
   const completion = tasks.length ? Math.round((completed / tasks.length) * 100) : 0;
   const recentProjects = [...projects]
@@ -24,7 +24,7 @@ export default async function DashboardPage() {
     )
     .map((project) => {
     const projectTasks = project.tasks ?? [];
-    const done = projectTasks.filter((task) => task.status === "completed").length;
+    const done = projectTasks.filter((task) => task.completedAt !== null).length;
     return {
       id: project.id,
       name: project.name,
