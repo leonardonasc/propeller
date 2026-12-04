@@ -1,5 +1,6 @@
 // apps/web/app/src/services/tasks.ts
 
+import { z } from "zod";
 import { bulkTaskCompletionSchema, taskActivitySchema, taskCommentSchema, tasksSchema, taskSchema } from "../schemas/tasks";
 import type { BulkTaskCompletion, CreateTaskInput, Task, TaskActivity, TaskComment, UpdateTaskInput } from "../schemas/tasks";
 import { projectLabelsSchema } from "../schemas/project-labels";
@@ -236,6 +237,24 @@ export async function setTaskArchived(
     const task = taskSchema.parse(await response.json());
     notifyProjectChanged(projectId);
     return task;
+}
+
+export async function archiveTasksInColumn(
+    projectId: string,
+    columnId: string,
+): Promise<{ count: number; taskIds: string[] }> {
+    const response = await fetch(`${API_BASE_PATH}/projects/${projectId}/tasks/archive-column`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ columnId }),
+    });
+    if (!response.ok) {
+        return throwTaskRequestError(response, "NÃ£o foi possÃ­vel arquivar as tarefas da coluna.");
+    }
+    const result = z.object({ count: z.number().int().nonnegative(), taskIds: z.array(z.string()) }).parse(await response.json());
+    notifyProjectChanged(projectId);
+    return result;
 }
 
 export async function deleteTask(projectId: string, taskId: string) {

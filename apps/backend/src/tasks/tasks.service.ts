@@ -320,6 +320,28 @@ export class TasksService {
     return { ...task, labels: await this.findTaskLabels(task.id) };
   }
 
+  async archiveColumnTasks(userId: string, projectId: string, columnId: string) {
+    const project = await this.ensureProjectAccess(userId, projectId);
+    if (!project.columns.some((column) => column.id === columnId && !column.archivedAt)) {
+      throw new BadRequestException('A coluna selecionada nÃ£o existe neste projeto.');
+    }
+
+    return this.db.transaction(async (tx) => {
+      const archivedAt = new Date();
+      const archivedTasks = await tx
+        .update(schema.tasks)
+        .set({ archivedAt, updatedAt: archivedAt })
+        .where(and(
+          eq(schema.tasks.projectId, projectId),
+          eq(schema.tasks.status, columnId),
+          isNull(schema.tasks.archivedAt),
+        ))
+        .returning({ id: schema.tasks.id });
+
+      return { count: archivedTasks.length, taskIds: archivedTasks.map(({ id }) => id) };
+    });
+  }
+
   async completeAll(userId: string, projectId: string, columnId: string) {
     return this.db.transaction(async (tx) => {
       const [project] = await tx.select({ id: schema.projects.id, columns: schema.projects.columns })

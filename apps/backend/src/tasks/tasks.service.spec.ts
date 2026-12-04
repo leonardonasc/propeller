@@ -256,6 +256,32 @@ describe('TasksService task validation and activity tracking', () => {
     expect(updatedValues()?.updatedAt).toBeInstanceOf(Date);
   });
 
+  it('archives active tasks from one project column and reports their IDs', async () => {
+    const { service, transactionCalls, updatedValues } = createService('free');
+
+    const result = await service.archiveColumnTasks('user', 'project', 'todo');
+
+    expect(transactionCalls()).toBe(1);
+    expect(result).toEqual({ count: 1, taskIds: ['task'] });
+    expect(updatedValues()?.archivedAt).toBeInstanceOf(Date);
+    expect(updatedValues()?.updatedAt).toBeInstanceOf(Date);
+  });
+
+  it('rejects bulk archiving without project access or for a missing column', async () => {
+    const { service: inaccessibleService, transactionCalls } = createService('free', {
+      project: false,
+    });
+    await expect(
+      inaccessibleService.archiveColumnTasks('other-user', 'project', 'todo'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(transactionCalls()).toBe(0);
+
+    const { service } = createService('free');
+    await expect(
+      service.archiveColumnTasks('user', 'project', 'other-column'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('rejects task archiving without project access or a boolean state', async () => {
     const { service: inaccessibleService, updatedValues } = createService(
       'free',

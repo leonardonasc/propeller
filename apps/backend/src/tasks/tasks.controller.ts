@@ -9,6 +9,7 @@ import { CreateTaskDto } from './dto/create-task.dto.js';
 import { UpdateTaskDto } from './dto/update-task.dto.js';
 import { UndoCompleteAllTasksDto } from './dto/undo-complete-all-tasks.dto.js';
 import { ArchiveTaskDto } from './dto/archive-task.dto.js';
+import { ArchiveColumnTasksDto } from './dto/archive-column-tasks.dto.js';
 
 class CreateTaskCommentDto {
   @ApiProperty({ example: 'Vou revisar essa tarefa ainda hoje.' })
@@ -61,6 +62,16 @@ export class TasksController {
       dto.completedAt,
       dto.tasks,
     );
+  }
+
+  @Post('archive-column')
+  @ApiOperation({ summary: 'Arquivar as tarefas ativas de uma coluna do projeto' })
+  archiveColumnTasks(
+    @Session() session: UserSession,
+    @Param('projectId') projectId: string,
+    @Body() dto: ArchiveColumnTasksDto,
+  ) {
+    return this.tasksService.archiveColumnTasks(session.user.id, projectId, dto.columnId);
   }
 
   @Get()

@@ -10,6 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
+import { authClient } from "../../../../../lib/auth-client";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Project } from "../../../../src/schemas/project";
@@ -19,6 +20,7 @@ import {
     deleteTask,
     getTasks,
     setTaskArchived,
+    archiveTasksInColumn,
     taskQueryKey,
     updateTask,
     completeAllTasks,
@@ -40,6 +42,7 @@ import {
     Settings,
     Tag,
     Users,
+    UserRoundCheck,
     X,
     type LucideIcon,
 } from "lucide-react";
@@ -152,9 +155,12 @@ interface ColumnActionsMenuProps {
     canManage: boolean;
     canDelete: boolean;
     canArchive: boolean;
+    canArchiveTasks: boolean;
     canCompleteAll: boolean;
     isCompletingAll: boolean;
+    isArchivingTasks: boolean;
     onCompleteAll: () => void;
+    onArchiveTasks: () => void;
     onArchive: () => void;
     onEdit: (focus: ColumnEditFocus) => void;
     onDelete: () => void;
@@ -166,9 +172,12 @@ function ColumnActionsMenu({
     canManage,
     canDelete,
     canArchive,
+    canArchiveTasks,
     canCompleteAll,
     isCompletingAll,
+    isArchivingTasks,
     onCompleteAll,
+    onArchiveTasks,
     onArchive,
     onEdit,
     onDelete,
@@ -246,6 +255,18 @@ function ColumnActionsMenu({
                         >
                             <CheckCheck size={14} aria-hidden="true" />
                             Concluir todas as tarefas
+                        </button>
+                    )}
+                    {canArchiveTasks && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => selectAction(onArchiveTasks)}
+                            disabled={isArchivingTasks}
+                            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none disabled:cursor-wait disabled:opacity-50"
+                        >
+                            <Archive size={14} aria-hidden="true" />
+                            Arquivar todas as tarefas
                         </button>
                     )}
                     {canManage && canArchive && (
@@ -845,6 +866,8 @@ export default function ProjectWorkspace({
 }: ProjectWorkspaceProps) {
     const router = useRouter();
     const queryClient = useQueryClient();
+    const { data: session } = authClient.useSession();
+    const currentUserId = session?.user.id;
     const [currentProject, setCurrentProject] = useState(project);
     const isOwner = currentProject.accessRole === "owner";
     const columnOptionsQuery = useQuery({
@@ -864,6 +887,9 @@ export default function ProjectWorkspace({
     const [isHeaderActionsOpen, setIsHeaderActionsOpen] = useState(false);
     const archiveMenuRef = useRef<HTMLDivElement>(null);
     const [selectedLabelIds, setSelectedLabelIds] = useState<string[]>([]);
+    const [assignedToMeOnly, setAssignedToMeOnly] = useState(false);
+    const [archivedTab, setArchivedTab] = useState<"tasks" | "columns">("tasks");
+    const [archivedSearch, setArchivedSearch] = useState("");
     const [columnTaskFiltersByProject, setColumnTaskFiltersByProject] =
         useState<Record<string, Record<string, ColumnTaskFilters>>>({});
     const columnTaskFilters = columnTaskFiltersByProject[project.id] ?? {};
@@ -1030,6 +1056,8 @@ export default function ProjectWorkspace({
     const [pendingDelete, setPendingDelete] = useState<"task" | "project" | null>(null);
     const [columnToCompleteAll, setColumnToCompleteAll] = useState<string | null>(null);
     const [isCompletingAll, setIsCompletingAll] = useState(false);
+    const [columnToArchiveTasks, setColumnToArchiveTasks] = useState<string | null>(null);
+    const [isArchivingTasks, setIsArchivingTasks] = useState(false);
     const [isReorderingColumns, setIsReorderingColumns] = useState(false);
     const [columnEditor, setColumnEditor] = useState<{
         id: string | null;
@@ -1086,14 +1114,17 @@ export default function ProjectWorkspace({
     const filteredTasksByStatus = useMemo(() => {
         const filtered: Record<string, Task[]> = {};
         for (const column of columns) {
-            filtered[column.id] = filterAndSortColumnTasks(
+            const filteredColumnTasks = filterAndSortColumnTasks(
                 tasksByStatus[column.id] ?? [],
                 columnTaskFilters[column.id] ?? DEFAULT_COLUMN_TASK_FILTERS,
                 selectedLabelIds,
             );
+            filtered[column.id] = assignedToMeOnly && currentUserId
+                ? filteredColumnTasks.filter((task) => task.assignees.some((assignee) => assignee.id === currentUserId))
+                : filteredColumnTasks;
         }
         return filtered;
-    }, [columnTaskFilters, columns, selectedLabelIds, tasksByStatus]);
+    }, [assignedToMeOnly, columnTaskFilters, columns, currentUserId, selectedLabelIds, tasksByStatus]);
     const filteredArchivedTasks = useMemo(
         () =>
             filterAndSortColumnTasks(
@@ -1104,9 +1135,16 @@ export default function ProjectWorkspace({
         [archivedTasks, selectedLabelIds],
     );
     const archivedTaskCount = filteredArchivedTasks.length;
+    const searchQuery = archivedSearch.trim().toLocaleLowerCase("pt-BR");
+    const searchedArchivedTasks = filteredArchivedTasks.filter((task) => task.title.toLocaleLowerCase("pt-BR").includes(searchQuery));
+    const searchedArchivedColumns = archivedColumns.filter((column) => column.name.toLocaleLowerCase("pt-BR").includes(searchQuery));
     const completingColumn = columns.find((column) => column.id === columnToCompleteAll);
     const completingTaskCount = columnToCompleteAll
         ? tasksByStatus[columnToCompleteAll]?.filter((task) => !task.completedAt).length ?? 0
+        : 0;
+    const archivingColumn = columns.find((column) => column.id === columnToArchiveTasks);
+    const archivingTaskCount = columnToArchiveTasks
+        ? tasksByStatus[columnToArchiveTasks]?.length ?? 0
         : 0;
     const deletingColumnTaskCount = columnToDelete
         ? tasksByStatus[columnToDelete.id]?.length ?? 0
@@ -1261,6 +1299,32 @@ export default function ProjectWorkspace({
             toast.error(error instanceof Error ? error.message : "Não foi possível concluir as tarefas.");
         } finally {
             setIsCompletingAll(false);
+        }
+    }
+
+    async function confirmArchiveColumnTasks() {
+        const columnId = columnToArchiveTasks;
+        if (!columnId || isArchivingTasks) return;
+        setIsArchivingTasks(true);
+        try {
+            const result = await archiveTasksInColumn(project.id, columnId);
+            const archivedAt = new Date();
+            const archivedIds = new Set(result.taskIds);
+            setTasks((items) => items.map((task) => archivedIds.has(task.id)
+                ? { ...task, archivedAt, updatedAt: archivedAt }
+                : task));
+            setColumnToArchiveTasks(null);
+            if (result.count === 0) {
+                toast("NÃ£o hÃ¡ tarefas ativas nesta coluna.");
+            } else {
+                toast.success(`${result.count} ${result.count === 1 ? "tarefa arquivada" : "tarefas arquivadas"}.`);
+            }
+            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+        } catch (error) {
+            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+            toast.error(error instanceof Error ? error.message : "NÃ£o foi possÃ­vel arquivar as tarefas.");
+        } finally {
+            setIsArchivingTasks(false);
         }
     }
 
@@ -1895,6 +1959,17 @@ export default function ProjectWorkspace({
                         <Tag size={16} aria-hidden="true" />
                         {selectedLabelIds.length > 0 && <span className="absolute -right-1 -top-1 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[9px] font-bold leading-4 text-primary-foreground">{selectedLabelIds.length}</span>}
                     </button>
+                    <button
+                        type="button"
+                        onClick={() => setAssignedToMeOnly((current) => !current)}
+                        aria-label="Filtrar tarefas atribuídas a mim"
+                        aria-pressed={assignedToMeOnly}
+                        title={assignedToMeOnly ? "Mostrar todas as tarefas" : "Atribuídas a mim"}
+                        disabled={!currentUserId}
+                        className={`grid size-10 shrink-0 place-items-center rounded-lg border bg-card transition hover:border-primary/50 hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${assignedToMeOnly ? "border-primary/50 text-primary" : "border-border text-muted-foreground"}`}
+                    >
+                        <UserRoundCheck size={16} aria-hidden="true" />
+                    </button>
                     <div ref={archiveMenuRef} className="relative">
                         <button
                             type="button"
@@ -2022,25 +2097,28 @@ export default function ProjectWorkspace({
                         }}
                     >
                         <SortableContext
-                            items={visibleColumns.map(
+                            items={(taskView === "board" ? visibleColumns : []).map(
                                 (column) => `${COLUMN_DND_ID_PREFIX}${column.id}`,
                             )}
                             strategy={horizontalListSortingStrategy}
                         >
-                        <div className="flex h-[min(68dvh,42rem)] min-h-[22rem] min-w-0 flex-1 items-start gap-4 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-3 md:min-h-0 md:gap-5">
-                            {visibleColumns.map((column) => {
+                        <div className={taskView === "board"
+                            ? "flex h-[min(68dvh,42rem)] min-h-[22rem] min-w-0 flex-1 items-start gap-4 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-3 md:min-h-0 md:gap-5"
+                            : "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pb-3"}>
+                            {(taskView === "board" ? visibleColumns : []).map((column) => {
                                 const Icon = column.icon;
                                 const columnTasks = filteredTasksByStatus[column.id] ?? [];
                                 const columnFilters = columnTaskFilters[column.id]
                                     ?? DEFAULT_COLUMN_TASK_FILTERS;
                                 const columnFilterCount = getColumnTaskFilterCount(columnFilters);
-                                const isColumnFiltered = selectedLabelIds.length > 0
+                                const isColumnFiltered = assignedToMeOnly || selectedLabelIds.length > 0
                                     || columnFilterCount > 0;
                                 const disableTaskDrag = isColumnFiltered
                                     || columnFilters.sort !== "custom";
                                 const isColumnSortable =
                                     isOwner &&
                                     taskView === "board" &&
+                                    !assignedToMeOnly &&
                                     visibleColumns.length > 1 &&
                                     !isReorderingColumns;
                                 const isEditingColumnName =
@@ -2148,9 +2226,12 @@ export default function ProjectWorkspace({
                                         canManage={isOwner}
                                         canDelete={isOwner && column.isCustom}
                                         canArchive={column.isCustom}
+                                        canArchiveTasks
                                         canCompleteAll={taskView === "board" && columnTasks.some((task) => !task.completedAt)}
                                         isCompletingAll={isCompletingAll || taskQuery.isPending}
+                                        isArchivingTasks={isArchivingTasks || taskQuery.isPending}
                                         onCompleteAll={() => setColumnToCompleteAll(column.id)}
+                                        onArchiveTasks={() => setColumnToArchiveTasks(column.id)}
                                         onArchive={() => void changeColumnArchivedState(column, true)}
                                         onEdit={(focus) =>
                                             focus === "name"
@@ -2215,107 +2296,58 @@ export default function ProjectWorkspace({
                         </TaskColumn>;
                             })}
                             {taskView === "archived" && (
-                                <section
-                                    aria-label="Tarefas e colunas arquivadas"
-                                    className="flex h-fit max-h-full w-[min(88vw,22rem)] max-w-full shrink-0 min-h-0 min-w-0 flex-col rounded-xl border border-border bg-card p-3"
-                                >
-                                    <div className="mb-3 flex items-center justify-between gap-2 px-1 py-1">
+                                <section aria-label="Itens arquivados do projeto" className="flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card p-4 sm:p-5">
+                                    <div className="mb-3 flex shrink-0 items-center justify-between gap-2 px-1 py-1">
                                         <div className="flex min-w-0 items-center gap-2">
                                             <button type="button" aria-label="Voltar ao quadro" title="Voltar ao quadro" onClick={() => selectTaskView("board")} className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground">
                                                 <ChevronLeft size={17} aria-hidden="true" />
                                             </button>
-                                            <h2 className="flex items-center gap-2 text-sm font-semibold">
-                                            <Archive size={16} aria-hidden="true" />
-                                            Arquivados
-                                            </h2>
+                                            <h2 className="flex items-center gap-2 text-sm font-semibold"><Archive size={16} aria-hidden="true" />Arquivados</h2>
                                         </div>
-                                        <span className="rounded-md bg-secondary px-2 py-0.5 text-xs text-muted-foreground">
-                                            {archivedTaskCount + archivedColumns.length}
-                                        </span>
+                                        <span className="rounded-md bg-secondary px-2 py-0.5 text-xs text-muted-foreground">{archivedTaskCount + archivedColumns.length}</span>
                                     </div>
-                                    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
-                                        {filteredArchivedTasks.map((task) => (
-                                            <div key={task.id} className="space-y-1">
-                                                <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                                                    Tarefa arquivada · {columns.find((column) => column.id === task.status)?.name ?? "Coluna removida"}
+                                    <div role="tablist" aria-label="Tipo de item arquivado" className="mb-4 flex shrink-0 items-center gap-5 border-b border-border px-1">
+                                        <button type="button" role="tab" aria-selected={archivedTab === "tasks"} onClick={() => setArchivedTab("tasks")} className={`relative py-2.5 text-sm ${archivedTab === "tasks" ? "font-medium text-foreground after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:bg-foreground" : "text-muted-foreground hover:text-foreground"}`}>Tarefas <span className="ml-1 text-xs text-muted-foreground">{archivedTaskCount}</span></button>
+                                        <button type="button" role="tab" aria-selected={archivedTab === "columns"} onClick={() => setArchivedTab("columns")} className={`relative py-2.5 text-sm ${archivedTab === "columns" ? "font-medium text-foreground after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:bg-foreground" : "text-muted-foreground hover:text-foreground"}`}>Colunas <span className="ml-1 text-xs text-muted-foreground">{archivedColumns.length}</span></button>
+                                    </div>
+                                    <label className="mb-4 flex h-10 max-w-xl shrink-0 items-center gap-2 rounded-md border border-input bg-background px-3 text-muted-foreground focus-within:border-primary">
+                                        <Filter size={15} aria-hidden="true" />
+                                        <input type="search" aria-label={archivedTab === "tasks" ? "Buscar tarefa arquivada" : "Buscar coluna arquivada"} placeholder={archivedTab === "tasks" ? "Buscar tarefa" : "Buscar coluna"} value={archivedSearch} onChange={(event) => setArchivedSearch(event.target.value)} className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground" />
+                                    </label>
+                                    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
+                                        {archivedTab === "tasks" ? (
+                                            searchedArchivedTasks.length > 0 ? (
+                                                <div className="max-w-3xl space-y-2">
+                                                    {searchedArchivedTasks.map((task) => <TaskCard key={task.id} task={task} onEdit={openEditModal} onRestore={(item) => void changeTaskArchivedState(item, false)} compact disableDrag />)}
+                                                </div>
+                                            ) : (
+                                                <p className="max-w-3xl rounded-lg border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
+                                                    {archivedTasks.length === 0 ? "Nenhuma tarefa arquivada neste projeto." : "Nenhuma tarefa corresponde à busca e aos filtros atuais."}
                                                 </p>
-                                                <TaskCard
-                                                    task={task}
-                                                    onEdit={openEditModal}
-                                                    onRestore={(item) => void changeTaskArchivedState(item, false)}
-                                                    compact
-                                                    disableDrag
-                                                />
+                                            )
+                                        ) : searchedArchivedColumns.length > 0 ? (
+                                            <div className="max-w-3xl divide-y divide-border">
+                                                {searchedArchivedColumns.map((column) => {
+                                                    const Icon = column.icon;
+                                                    const count = tasksByStatus[column.id]?.length ?? 0;
+                                                    return <article key={column.id} className="flex items-center justify-between gap-3 py-3">
+                                                        <div className="flex min-w-0 items-center gap-2.5">
+                                                            <Icon size={16} style={{ color: column.color }} aria-hidden="true" />
+                                                            <span className="truncate text-sm font-medium">{column.name}</span>
+                                                            <span className="rounded bg-secondary px-1.5 py-0.5 text-xs text-muted-foreground">{count}</span>
+                                                        </div>
+                                                        {isOwner && <button type="button" onClick={() => void changeColumnArchivedState(column, false)} aria-label={`Restaurar coluna ${column.name}`} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs text-muted-foreground transition hover:bg-secondary hover:text-foreground"><ArchiveRestore size={14} aria-hidden="true" />Restaurar</button>}
+                                                    </article>;
+                                                })}
                                             </div>
-                                        ))}
-                                        {archivedColumns.map((column) => {
-                                            const Icon = column.icon;
-                                            const columnTasks =
-                                                filteredTasksByStatus[column.id] ?? [];
-                                            return (
-                                                <section
-                                                    key={column.id}
-                                                    className="space-y-2 rounded-lg border border-border/70 p-2"
-                                                >
-                                                    <div className="flex items-center justify-between gap-2">
-                                                        <h3 className="flex min-w-0 items-center gap-1.5 text-xs font-semibold">
-                                                            <Icon
-                                                                size={14}
-                                                                style={{ color: column.color }}
-                                                                aria-hidden="true"
-                                                            />
-                                                            <span className="truncate">{column.name}</span>
-                                                            <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                                                                {columnTasks.length}
-                                                            </span>
-                                                        </h3>
-                                                        {isOwner && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => void changeColumnArchivedState(column, false)}
-                                                                aria-label={`Restaurar coluna ${column.name}`}
-                                                                title="Restaurar coluna"
-                                                                className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground transition hover:bg-secondary hover:text-foreground"
-                                                            >
-                                                                <ArchiveRestore size={15} aria-hidden="true" />
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                    {columnTasks.length > 0 ? (
-                                                        columnTasks.map((task) => (
-                                                            <TaskCard
-                                                                key={task.id}
-                                                                task={task}
-                                                                onEdit={openEditModal}
-                                                                onComplete={(item) => void changeTaskStatus(item, true)}
-                                                                onReopen={(item) => void changeTaskStatus(item, false)}
-                                                                onArchive={(item) => void changeTaskArchivedState(item, true)}
-                                                                compact
-                                                                disableDrag
-                                                            />
-                                                        ))
-                                                    ) : (
-                                                        <p className="px-1 py-2 text-xs text-muted-foreground">
-                                                            {tasksByStatus[column.id]?.length
-                                                                ? "Nenhuma tarefa corresponde aos filtros atuais."
-                                                                : "Esta coluna não possui tarefas."}
-                                                        </p>
-                                                    )}
-                                                </section>
-                                            );
-                                        })}
-                                        {filteredArchivedTasks.length === 0 &&
-                                            archivedColumns.length === 0 && (
-                                                <p className="px-2 py-6 text-center text-xs text-muted-foreground">
-                                                    {archivedTasks.length > 0
-                                                        ? "Nenhuma tarefa arquivada corresponde aos filtros."
-                                                        : "Não há itens arquivados."}
-                                                </p>
-                                            )}
+                                        ) : (
+                                            <p className="max-w-3xl rounded-lg border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
+                                                {archivedColumns.length === 0 ? "Nenhuma coluna arquivada neste projeto." : "Nenhuma coluna corresponde à busca."}
+                                            </p>
+                                        )}
                                     </div>
                                 </section>
-                            )}
-                            {isOwner && taskView === "board" && (
+                            )}                            {isOwner && taskView === "board" && (
                         <button
                             type="button"
                             onClick={() => setColumnEditor({
@@ -2602,6 +2634,23 @@ export default function ProjectWorkspace({
                                 className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:cursor-wait disabled:opacity-50"
                             >
                                 {isCompletingAll ? "Concluindo..." : "Confirmar"}
+                            </button>
+                        </div>
+                    </section>
+                </div>
+            )}
+            {columnToArchiveTasks && archivingColumn && (
+                <div className="fixed inset-0 z-[70] grid place-items-center bg-black/65 p-4 backdrop-blur-sm">
+                    <section role="alertdialog" aria-modal="true" aria-labelledby="archive-column-tasks-title" aria-describedby="archive-column-tasks-description" className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl">
+                        <h2 id="archive-column-tasks-title" className="text-lg font-semibold">Arquivar todas as tarefas?</h2>
+                        <p id="archive-column-tasks-description" className="mt-2 text-sm leading-6 text-muted-foreground">
+                            {archivingTaskCount} {archivingTaskCount === 1 ? "tarefa ativa será arquivada" : "tarefas ativas serão arquivadas"} da coluna {archivingColumn.name}. A coluna e os dados das tarefas serão preservados.
+                        </p>
+                        <div className="mt-6 flex justify-end gap-2">
+                            <button type="button" onClick={() => setColumnToArchiveTasks(null)} disabled={isArchivingTasks} className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary disabled:opacity-50">Cancelar</button>
+                            <button type="button" onClick={() => void confirmArchiveColumnTasks()} disabled={isArchivingTasks || archivingTaskCount === 0} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:cursor-wait disabled:opacity-50">
+                                {isArchivingTasks && <LoaderCircle size={15} className="animate-spin" />}
+                                {isArchivingTasks ? "Arquivando..." : "Arquivar tarefas"}
                             </button>
                         </div>
                     </section>
