@@ -38,6 +38,7 @@ import {
     Plus,
     RefreshCw,
     Settings,
+    Tag,
     Users,
     X,
     type LucideIcon,
@@ -309,18 +310,6 @@ function ColumnActionsMenu({
     );
 }
 
-interface ProjectLabelFilterProps {
-    projectId: string;
-    labels: ProjectLabel[];
-    selectedLabelIds: string[];
-    isLoading: boolean;
-    isError: boolean;
-    compact?: boolean;
-    onApply: (labelIds: string[]) => void;
-    onRetry: () => void;
-    onManageLabels?: () => void;
-}
-
 interface FilterModalProps {
     id: string;
     title: string;
@@ -435,177 +424,6 @@ function FilterModal({
             </section>
         </div>,
         portalTarget,
-    );
-}
-
-function ProjectLabelFilter({
-    projectId,
-    labels,
-    selectedLabelIds,
-    isLoading,
-    isError,
-    compact = false,
-    onApply,
-    onRetry,
-    onManageLabels,
-}: ProjectLabelFilterProps) {
-    const [isOpen, setIsOpen] = useState(false);
-    const triggerRef = useRef<HTMLButtonElement>(null);
-    const [draftLabelIds, setDraftLabelIds] = useState<string[]>(selectedLabelIds);
-    const selectedIds = useMemo(
-        () => new Set(draftLabelIds),
-        [draftLabelIds],
-    );
-    const modalId = `project-label-filter-modal-${projectId}`;
-
-    return (
-        <div className={compact ? "w-full md:w-auto" : undefined}>
-            <button
-                ref={triggerRef}
-                type="button"
-                aria-label={`Filtrar por etiquetas${selectedLabelIds.length ? `, ${selectedLabelIds.length} selecionadas` : ""}`}
-                aria-expanded={isOpen}
-                aria-controls={modalId}
-                aria-haspopup="dialog"
-                aria-pressed={selectedLabelIds.length > 0}
-                onClick={() => {
-                    setDraftLabelIds(selectedLabelIds);
-                    setIsOpen(true);
-                }}
-                className={`${
-                    compact
-                        ? "flex h-11 w-full justify-between px-3 text-left md:h-10 md:w-auto md:justify-start"
-                        : "inline-flex h-10 px-3"
-                } items-center gap-2 rounded-lg border text-sm font-medium shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                    selectedLabelIds.length
-                        ? "border-primary/50 bg-primary/10 text-foreground"
-                        : "border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground"
-                }`}
-            >
-                <span className="inline-flex items-center gap-2">
-                    <Filter size={15} aria-hidden="true" />
-                    <span>Etiquetas</span>
-                </span>
-                {selectedLabelIds.length > 0 && (
-                    <span
-                        aria-label={`${selectedLabelIds.length} etiquetas selecionadas`}
-                        className="grid min-w-5 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold leading-5 text-primary-foreground"
-                    >
-                        {selectedLabelIds.length}
-                    </span>
-                )}
-            </button>
-            {isOpen && (
-                <FilterModal
-                    id={modalId}
-                    title="Etiquetas do projeto"
-                    description="Com várias seleções, serão exibidas tarefas com qualquer uma delas (OU)."
-                    triggerRef={triggerRef}
-                    onClose={() => setIsOpen(false)}
-                    footer={
-                        <>
-                            {onManageLabels && (
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setIsOpen(false);
-                                        onManageLabels();
-                                    }}
-                                    className="h-10 rounded-lg border border-border px-3 text-sm font-medium transition hover:bg-secondary"
-                                >
-                                    Criar e gerenciar etiquetas
-                                </button>
-                            )}
-                            <button
-                                type="button"
-                                disabled={selectedLabelIds.length === 0 && draftLabelIds.length === 0}
-                                onClick={() => {
-                                    setDraftLabelIds([]);
-                                    onApply([]);
-                                    setIsOpen(false);
-                                }}
-                                className="h-10 rounded-lg px-3 text-sm font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 sm:mr-auto"
-                            >
-                                Limpar filtros
-                            </button>
-                            <div className="flex justify-end gap-2">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsOpen(false)}
-                                    className="h-10 rounded-lg border border-border px-4 text-sm font-medium transition hover:bg-secondary"
-                                >
-                                    Cancelar
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        onApply(draftLabelIds);
-                                        setIsOpen(false);
-                                    }}
-                                    className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition hover:brightness-110"
-                                >
-                                    Aplicar
-                                </button>
-                            </div>
-                        </>
-                    }
-                >
-                    {isLoading ? (
-                        <p role="status" className="py-4 text-sm text-muted-foreground">
-                            Carregando etiquetas...
-                        </p>
-                    ) : isError && labels.length === 0 ? (
-                        <div className="space-y-3 py-4">
-                            <p role="alert" className="text-sm text-danger">
-                                Não foi possível carregar as etiquetas.
-                            </p>
-                            <button
-                                type="button"
-                                onClick={onRetry}
-                                className="h-9 rounded-lg border border-border px-3 text-sm font-medium transition hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                            >
-                                Tentar novamente
-                            </button>
-                        </div>
-                    ) : labels.length > 0 ? (
-                        <fieldset className="space-y-1">
-                            <legend className="sr-only">
-                                Selecione uma ou mais etiquetas
-                            </legend>
-                            {labels.map((label) => (
-                                <label
-                                    key={label.id}
-                                    className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${selectedIds.has(label.id) ? "bg-primary/10 text-foreground ring-1 ring-inset ring-primary/20" : "hover:bg-secondary"}`}
-                                >
-                                    <input
-                                        type="checkbox"
-                                        checked={selectedIds.has(label.id)}
-                                        onChange={() =>
-                                            setDraftLabelIds((current) =>
-                                                current.includes(label.id)
-                                                    ? current.filter((id) => id !== label.id)
-                                                    : [...current, label.id],
-                                            )
-                                        }
-                                        className="size-4 shrink-0 accent-primary"
-                                    />
-                                    <span
-                                        aria-hidden="true"
-                                        className="size-3 shrink-0 rounded-sm border border-black/10"
-                                        style={{ backgroundColor: label.color }}
-                                    />
-                                    <span className="min-w-0 truncate">{label.name}</span>
-                                </label>
-                            ))}
-                        </fieldset>
-                    ) : (
-                        <p className="py-4 text-sm text-muted-foreground">
-                            Este projeto ainda não possui etiquetas.
-                        </p>
-                    )}
-                </FilterModal>
-            )}
-        </div>
     );
 }
 
@@ -1042,9 +860,6 @@ export default function ProjectWorkspace({
         (option) => option.kind === "color" && option.enabled,
     );
     const [taskView, setTaskView] = useState<"board" | "archived">("board");
-    const [isMobileControlsOpen, setIsMobileControlsOpen] = useState(false);
-    const mobileControlsRef = useRef<HTMLDivElement>(null);
-    const mobileControlsTriggerRef = useRef<HTMLButtonElement>(null);
     const [isArchiveMenuOpen, setIsArchiveMenuOpen] = useState(false);
     const [isHeaderActionsOpen, setIsHeaderActionsOpen] = useState(false);
     const archiveMenuRef = useRef<HTMLDivElement>(null);
@@ -1130,38 +945,6 @@ export default function ProjectWorkspace({
                 : { ...current, [project.id]: nextProjectFilters };
         });
     }, [availableLabelIds, project.id, projectLabelsQuery.data]);
-    useEffect(() => {
-        if (!isMobileControlsOpen) return;
-
-        function handlePointerDown(event: PointerEvent) {
-            if (
-                event.target instanceof Element &&
-                event.target.closest("[data-kanban-filter-modal]")
-            ) {
-                return;
-            }
-            if (
-                event.target instanceof Node &&
-                !mobileControlsRef.current?.contains(event.target)
-            ) {
-                setIsMobileControlsOpen(false);
-            }
-        }
-
-        function handleKeyDown(event: KeyboardEvent) {
-            if (event.key !== "Escape") return;
-            if (document.querySelector("[data-kanban-filter-modal]")) return;
-            setIsMobileControlsOpen(false);
-            mobileControlsTriggerRef.current?.focus();
-        }
-
-        document.addEventListener("pointerdown", handlePointerDown);
-        document.addEventListener("keydown", handleKeyDown);
-        return () => {
-            document.removeEventListener("pointerdown", handlePointerDown);
-            document.removeEventListener("keydown", handleKeyDown);
-        };
-    }, [isMobileControlsOpen]);
     useEffect(() => {
         if (!isArchiveMenuOpen) return;
 
@@ -1483,7 +1266,6 @@ export default function ProjectWorkspace({
 
     function selectTaskView(view: "board" | "archived") {
         setTaskView(view);
-        setIsMobileControlsOpen(false);
         setIsArchiveMenuOpen(false);
     }
 
@@ -2098,6 +1880,21 @@ export default function ProjectWorkspace({
                             <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
                         </span>
                     )}
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setIsHeaderActionsOpen(false);
+                            setIsLabelsModalOpen(true);
+                        }}
+                        aria-label={`Etiquetas${selectedLabelIds.length ? `, ${selectedLabelIds.length} filtros ativos` : ""}`}
+                        aria-haspopup="dialog"
+                        aria-pressed={selectedLabelIds.length > 0}
+                        title="Filtrar e gerenciar etiquetas"
+                        className={`relative grid size-10 shrink-0 place-items-center rounded-lg border bg-card transition hover:border-primary/50 hover:bg-secondary hover:text-foreground ${selectedLabelIds.length ? "border-primary/50 text-primary" : "border-border text-muted-foreground"}`}
+                    >
+                        <Tag size={16} aria-hidden="true" />
+                        {selectedLabelIds.length > 0 && <span className="absolute -right-1 -top-1 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[9px] font-bold leading-4 text-primary-foreground">{selectedLabelIds.length}</span>}
+                    </button>
                     <div ref={archiveMenuRef} className="relative">
                         <button
                             type="button"
@@ -2171,47 +1968,6 @@ export default function ProjectWorkspace({
                     </div>
                 </div>
             </header>
-            <div className="flex shrink-0 items-center justify-end gap-3">
-                <div ref={mobileControlsRef} className="relative ml-auto md:ml-0">
-                    <button
-                        ref={mobileControlsTriggerRef}
-                        type="button"
-                        aria-label="Mais controles do Kanban"
-                        aria-expanded={isMobileControlsOpen}
-                        aria-controls={`task-toolbar-controls-${project.id}`}
-                        onClick={() =>
-                            setIsMobileControlsOpen((isOpen) => !isOpen)
-                        }
-                        className="grid size-11 place-items-center rounded-lg border border-border bg-card text-muted-foreground shadow-sm transition hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:hidden"
-                    >
-                        <MoreHorizontal size={19} aria-hidden="true" />
-                    </button>
-                    <div
-                        id={`task-toolbar-controls-${project.id}`}
-                        className={`${isMobileControlsOpen ? "block" : "hidden"} absolute right-0 top-full z-[80] mt-2 w-[min(18rem,calc(100vw-2rem))] rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-xl md:static md:mt-0 md:block md:w-auto md:rounded-none md:border-0 md:bg-transparent md:p-0 md:shadow-none`}
-                    >
-                        <div
-                            role="group"
-                            aria-label="Controles das tarefas"
-                            className="flex flex-col gap-1 md:flex-row md:items-center md:gap-2"
-                        >
-                            <ProjectLabelFilter
-                                projectId={project.id}
-                                labels={projectLabels}
-                                selectedLabelIds={selectedLabelIds}
-                                isLoading={projectLabelsQuery.isPending}
-                                isError={projectLabelsQuery.isError}
-                                compact
-                                onApply={setSelectedLabelIds}
-                                onRetry={() => void projectLabelsQuery.refetch()}
-                                onManageLabels={isOwner ? () => setIsLabelsModalOpen(true) : undefined}
-                            />
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-
             {error && (
                 <p role="alert" className="rounded-lg border border-danger/20 bg-danger/10 px-4 py-3 text-sm text-danger">
                     {error}
@@ -2627,11 +2383,17 @@ export default function ProjectWorkspace({
                 onDelete={handleDeleteProject}
             />
             <ProjectLabelsModal
-                open={isOwner && isLabelsModalOpen}
+                open={isLabelsModalOpen}
                 projectId={project.id}
                 labels={projectLabels}
+                selectedLabelIds={selectedLabelIds}
+                canManage={isOwner}
+                isLoading={projectLabelsQuery.isPending}
+                isError={projectLabelsQuery.isError}
                 onClose={() => setIsLabelsModalOpen(false)}
                 onLabelsChanged={handleProjectLabelsChanged}
+                onSelectedLabelIdsChange={setSelectedLabelIds}
+                onRetryLabels={() => void projectLabelsQuery.refetch()}
             />
             <ProjectMembersModal
                 open={isOwner && isMembersModalOpen}
