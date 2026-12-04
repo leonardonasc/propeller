@@ -7,7 +7,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, eq, inArray, isNull, max, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { UpdateTaskDto } from './dto/update-task.dto.js';
 import { CreateTaskDto } from './dto/create-task.dto.js';
 import { DATABASE_CONNECTION } from '../database/database-connection.js';
@@ -22,47 +22,6 @@ export class TasksService {
     @Inject(DATABASE_CONNECTION)
     private readonly db: NodePgDatabase<typeof schema>,
   ) { }
-
-  async bulkMove(userId: string, projectId: string, taskIds: string[], targetColumnId: string) {
-    if (!taskIds.length || new Set(taskIds).size !== taskIds.length) {
-      throw new BadRequestException('Selecione tarefas válidas sem duplicatas.');
-    }
-    return this.db.transaction(async (tx) => {
-      const [project] = await tx.select({ id: schema.projects.id, columns: schema.projects.columns })
-        .from(schema.projects)
-        .where(and(
-          eq(schema.projects.id, projectId), isNull(schema.projects.deletedAt),
-          or(eq(schema.projects.userId, userId), inArray(schema.projects.id,
-            tx.select({ projectId: schema.projectMembers.projectId }).from(schema.projectMembers).where(eq(schema.projectMembers.userId, userId)))),
-        )).for('update');
-      if (!project) throw new NotFoundException('Projeto não encontrado.');
-      const target = project.columns.find((column) => column.id === targetColumnId && !column.archivedAt);
-      if (!target) throw new BadRequestException('A coluna de destino não está disponível.');
-      const selected = await tx.select({ id: schema.tasks.id, status: schema.tasks.status, archivedAt: schema.tasks.archivedAt })
-        .from(schema.tasks).where(and(eq(schema.tasks.projectId, projectId), inArray(schema.tasks.id, taskIds))).for('update');
-      if (selected.length !== taskIds.length || selected.some((task) => task.archivedAt)) {
-        throw new BadRequestException('Uma ou mais tarefas selecionadas não estão disponíveis.');
-      }
-      const [lastTask] = await tx.select({ position: max(schema.tasks.position) }).from(schema.tasks)
-        .where(and(eq(schema.tasks.projectId, projectId), eq(schema.tasks.status, targetColumnId), isNull(schema.tasks.archivedAt)));
-      const firstPosition = (lastTask?.position ?? -1) + 1;
-      const positions = selected.map((task, index) => sql`WHEN ${task.id} THEN ${firstPosition + index}`);
-      await tx.update(schema.tasks).set({
-        status: targetColumnId,
-        position: sql<number>`CASE ${schema.tasks.id} ${sql.join(positions, sql` `)} ELSE ${schema.tasks.position} END`,
-        updatedAt: new Date(),
-      }).where(and(eq(schema.tasks.projectId, projectId), inArray(schema.tasks.id, taskIds)));
-      const names = new Map(project.columns.map((column) => [column.id, column.name]));
-      const movedTasks = selected.filter((task) => task.status !== targetColumnId);
-      if (movedTasks.length) {
-        await tx.insert(schema.taskActivities).values(movedTasks.map((task) => ({
-          id: crypto.randomUUID(), taskId: task.id, userId, action: 'updated' as const,
-          changes: [{ field: 'status' as const, oldValue: names.get(task.status) ?? task.status, newValue: target.name }],
-        })));
-      }
-      return { success: true, taskIds };
-    });
-  }
 
   async findAll(userId: string, projectId: string) {
     await this.ensureProjectAccess(userId, projectId);
@@ -310,6 +269,15 @@ export class TasksService {
         })
         .returning();
 
+      await tx.insert(schema.taskAssignees).values({
+        taskId: task.id,
+        userId,
+      });
+      const [assignee] = await tx
+        .select({ id: schema.user.id, name: schema.user.name, image: schema.user.image })
+        .from(schema.user)
+        .where(eq(schema.user.id, userId));
+
       await tx.insert(schema.taskActivities).values({
         id: crypto.randomUUID(),
         taskId: task.id,
@@ -318,7 +286,7 @@ export class TasksService {
         changes: [{ field: 'title', oldValue: null, newValue: task.title }],
       });
 
-      return { ...task, labels: [] };
+      return { ...task, labels: [], assignees: assignee ? [assignee] : [] };
     });
   }
 
@@ -477,19 +445,19 @@ export class TasksService {
       }
 
       let expectedUpdatedAt: Date | undefined;
-      if (dto.description !== undefined) {
-        if (
-          typeof dto.expectedUpdatedAt !== 'string' ||
-          Number.isNaN(new Date(dto.expectedUpdatedAt).getTime())
-        ) {
-          throw new BadRequestException(
-            'A versão da tarefa é obrigatória para atualizar sua descrição.',
-          );
+      if (dto.description !== undefined && dto.expectedUpdatedAt === undefined) {
+        throw new BadRequestException(
+          'A versão da tarefa é obrigatória para atualizar sua descrição.',
+        );
+      }
+      if (dto.expectedUpdatedAt !== undefined) {
+        if (Number.isNaN(new Date(dto.expectedUpdatedAt).getTime())) {
+          throw new BadRequestException('A versão da tarefa é inválida.');
         }
         expectedUpdatedAt = new Date(dto.expectedUpdatedAt);
         if (existingTask.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
           throw new ConflictException(
-            'A tarefa foi atualizada. Recarregue-a antes de salvar a descrição.',
+            'A tarefa foi atualizada por outra pessoa. Recarregue-a antes de salvar.',
           );
         }
       }
@@ -533,7 +501,7 @@ export class TasksService {
       if (!task) {
         if (expectedUpdatedAt) {
           throw new ConflictException(
-            'A tarefa foi atualizada. Recarregue-a antes de salvar a descrição.',
+            'A tarefa foi atualizada por outra pessoa. Recarregue-a antes de salvar.',
           );
         }
         throw new NotFoundException('Tarefa não encontrada');

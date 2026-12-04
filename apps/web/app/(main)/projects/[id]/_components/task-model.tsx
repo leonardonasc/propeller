@@ -5,7 +5,7 @@ import DatePicker from "react-datepicker";
 import "../../../../datepicker.css";
 import { Activity, ChevronDown, LoaderCircle, MessageSquare, Paperclip, Pencil, Send, Tag, Trash2, X, Check } from "lucide-react"
 import { addTaskLabel, createTaskComment, deleteTaskComment, getTask, getTaskActivities, getTaskComments, removeTaskLabel, TaskConflictError, updateTask, updateTaskComment } from "../../../../src/services/tasks";
-import type { Task, TaskActivity, TaskComment } from "../../../../src/schemas/tasks";
+import type { Task, TaskActivity, TaskComment, UpdateTaskInput } from "../../../../src/schemas/tasks";
 import type { ProjectLabel } from "../../../../src/schemas/project-labels";
 import { createTaskSchemaForPlan, getTaskDescriptionLimit, updateTaskSchemaForPlan, type TaskPlan } from "../../../../src/schemas/tasks";
 import { toast } from "sonner";
@@ -145,6 +145,8 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
     const [commentToDelete, setCommentToDelete] = useState<TaskComment | null>(null)
     const [isDeletingComment, setIsDeletingComment] = useState(false)
     const [isLabelPickerOpen, setIsLabelPickerOpen] = useState(false)
+    const [isTitleEditing, setIsTitleEditing] = useState(false)
+    const [taskConflict, setTaskConflict] = useState<Task | null>(null)
     const [updatingLabelId, setUpdatingLabelId] = useState<string | null>(null)
     const [updatingAssigneeId, setUpdatingAssigneeId] = useState<string | null>(null)
     const isEditing = Boolean(task)
@@ -162,7 +164,11 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
     const autosaveTimers = useRef<Partial<Record<"status" | "priority" | "dueDate", ReturnType<typeof setTimeout>>>>({})
     const autosaveQueue = useRef<Promise<void>>(Promise.resolve())
     const autosaveFailures = useRef(new Set<string>())
+    const pendingAutosaveFields = useRef(new Set<"status" | "priority" | "dueDate">())
     const titleSave = useRef<{ value: string; promise: Promise<boolean> } | null>(null)
+    const taskVersion = useRef<string | null>(null)
+    const versionConflict = useRef(false)
+    const cancelTitleEdit = useRef(false)
 
     useEffect(() => {
         if (!open) {
@@ -174,8 +180,12 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
         initializedTaskKey.current = currentTaskKey
         const currentDescription = task?.description ?? ""
         setForm(task ? { title: task.title, description: currentDescription, status: task.status, priority: task.priority, dueDate: task.dueDate } : { ...initialForm, status: initialColumnId || columns[0]?.id || "todo" })
+        setIsTitleEditing(false)
         setSavedDescription(currentDescription)
         setDescriptionBaseUpdatedAt(task?.updatedAt.toISOString() ?? null)
+        taskVersion.current = task?.updatedAt.toISOString() ?? null
+        versionConflict.current = false
+        setTaskConflict(null)
         setDescriptionDraft(currentDescription)
         setIsEditingDescription(false)
         setHasDescriptionDraft(false)
@@ -245,6 +255,28 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
             getTaskActivities(projectId, task.id).then(setActivities).catch(() => toast.error("Não foi possível carregar o histórico de atividades.")).finally(() => setLoadingActivities(false))
         }
     }, [open, task, projectId, columns, initialColumnId, descriptionDraftKey, commentDraftKey])
+
+    useEffect(() => {
+        if (!open || !task || !initializedTaskKey.current) return;
+        const focusedId = document.activeElement instanceof HTMLElement ? document.activeElement.id : "";
+        const editingField = isTitleEditing || isEditingDescription || hasDescriptionDraft ||
+            pendingAutosaveFields.current.size > 0 || updatingAssigneeId !== null ||
+            focusedId === "task-status" || focusedId === "task-priority" || focusedId === "task-due-date";
+        setForm((current) => ({
+            ...current,
+            title: isTitleEditing ? current.title : task.title,
+            status: focusedId === "task-status" || pendingAutosaveFields.current.has("status") ? current.status : task.status,
+            priority: focusedId === "task-priority" || pendingAutosaveFields.current.has("priority") ? current.priority : task.priority,
+            dueDate: focusedId === "task-due-date" || pendingAutosaveFields.current.has("dueDate") ? current.dueDate : task.dueDate,
+            description: isEditingDescription || hasDescriptionDraft ? current.description : task.description ?? "",
+        }));
+        if (!isEditingDescription && !hasDescriptionDraft) {
+            setSavedDescription(task.description ?? "");
+            setDescriptionDraft(task.description ?? "");
+            setDescriptionBaseUpdatedAt(task.updatedAt.toISOString());
+        }
+        if (!editingField) taskVersion.current = task.updatedAt.toISOString();
+    }, [open, task, isTitleEditing, isEditingDescription, hasDescriptionDraft, updatingAssigneeId]);
 
     if (!open) return null
     const timelineEntries: TimelineEntry[] = [
@@ -374,10 +406,8 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
 
         setSavingDescription(true)
         try {
-            const updatedTask = await updateTask(projectId, task.id, {
+            const updatedTask = await updateTaskWithVersion({
                 description: descriptionValue,
-                expectedUpdatedAt:
-                    descriptionBaseUpdatedAt ?? task.updatedAt.toISOString(),
             })
             removeDescriptionDraft()
             setSavedDescription(updatedTask.description ?? "")
@@ -397,8 +427,10 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
             toast.success("Descrição atualizada.")
         } catch (error) {
             if (error instanceof TaskConflictError) {
+                versionConflict.current = true;
                 try {
                     const latestTask = await getTask(projectId, task.id)
+                    setTaskConflict(latestTask)
                     onTaskUpdated(latestTask)
                     setSavedDescription(latestTask.description ?? "")
                     setDescriptionBaseUpdatedAt(latestTask.updatedAt.toISOString())
@@ -526,10 +558,11 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
             ? currentIds.filter((id) => id !== userId)
             : [...currentIds, userId];
         try {
-            const updatedTask = await updateTask(projectId, task.id, { assignedUserIds });
+            const updatedTask = await updateTaskWithVersion({ assignedUserIds });
             setDescriptionBaseUpdatedAt(updatedTask.updatedAt.toISOString());
             onTaskUpdated(updatedTask);
         } catch (error) {
+            void handleTaskConflict(error);
             toast.error(error instanceof Error ? error.message : "Não foi possível atualizar os responsáveis.");
         } finally {
             setUpdatingAssigneeId(null);
@@ -541,16 +574,18 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
         const timer = autosaveTimers.current[field];
         if (timer) clearTimeout(timer);
         autosaveTimers.current[field] = setTimeout(() => {
-            autosaveQueue.current = autosaveQueue.current.catch(() => undefined).then(async () => {
-                try {
-                    const updatedTask = await updateTask(projectId, task.id, { [field]: value } as import("../../../../src/schemas/tasks").UpdateTaskInput);
-                    autosaveFailures.current.delete(field);
-                    if (!hasDescriptionDraft && !isEditingDescription) setDescriptionBaseUpdatedAt(updatedTask.updatedAt.toISOString());
-                    onTaskUpdated(updatedTask);
-                } catch (error) {
-                    autosaveFailures.current.add(field);
-                    toast.error(error instanceof Error ? error.message : "Não foi possível salvar a alteração.");
-                }
+            autosaveTimers.current[field] = undefined;
+            pendingAutosaveFields.current.add(field);
+            void updateTaskWithVersion({ [field]: value } as Omit<UpdateTaskInput, "expectedUpdatedAt">).then((updatedTask) => {
+                pendingAutosaveFields.current.delete(field);
+                autosaveFailures.current.delete(field);
+                if (!hasDescriptionDraft && !isEditingDescription) setDescriptionBaseUpdatedAt(updatedTask.updatedAt.toISOString());
+                onTaskUpdated(updatedTask);
+            }).catch((error: unknown) => {
+                pendingAutosaveFields.current.delete(field);
+                autosaveFailures.current.add(field);
+                void handleTaskConflict(error);
+                toast.error(error instanceof Error ? error.message : "N\u00e3o foi poss\u00edvel salvar a altera\u00e7\u00e3o.");
             });
         }, 250);
     }
@@ -558,11 +593,12 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
     async function persistTitle(value: string) {
         if (!task || !value || value === task.title) return true;
         if (titleSave.current?.value === value) return titleSave.current.promise;
-        const promise = updateTask(projectId, task.id, { title: value }).then((updatedTask) => {
+        const promise = updateTaskWithVersion({ title: value }).then((updatedTask) => {
             setDescriptionBaseUpdatedAt(updatedTask.updatedAt.toISOString());
             onTaskUpdated(updatedTask);
             return true;
         }).catch((error: unknown) => {
+            void handleTaskConflict(error);
             toast.error(error instanceof Error ? error.message : "N\u00e3o foi poss\u00edvel salvar o t\u00edtulo.");
             return false;
         }).finally(() => {
@@ -570,6 +606,68 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
         });
         titleSave.current = { value, promise };
         return promise;
+    }
+
+    function updateTaskWithVersion(data: Omit<UpdateTaskInput, "expectedUpdatedAt">) {
+        if (!task) return Promise.reject(new Error("Tarefa não encontrada."));
+        const save = autosaveQueue.current.catch(() => undefined).then(() => {
+            if (versionConflict.current) throw new TaskConflictError("Carregue as alterações antes de salvar novamente.");
+            return updateTask(projectId, task.id, {
+                ...data,
+                expectedUpdatedAt: taskVersion.current ?? task.updatedAt.toISOString(),
+            });
+        });
+        autosaveQueue.current = save.then((updatedTask) => {
+            taskVersion.current = updatedTask.updatedAt.toISOString();
+        }, () => undefined);
+        return save;
+    }
+
+    async function handleTaskConflict(error: unknown) {
+        if (!(error instanceof TaskConflictError) || !task) return;
+        versionConflict.current = true;
+        try {
+            const latestTask = await getTask(projectId, task.id);
+            setTaskConflict(latestTask);
+            onTaskUpdated(latestTask);
+        } catch {
+            toast.error("A tarefa mudou no servidor. Reabra-a para conferir as alterações.");
+        }
+    }
+
+    function loadConflictingTask() {
+        if (!taskConflict) return;
+        for (const timer of Object.values(autosaveTimers.current)) {
+            if (timer) clearTimeout(timer);
+        }
+        autosaveTimers.current = {};
+        taskVersion.current = taskConflict.updatedAt.toISOString();
+        versionConflict.current = false;
+        autosaveFailures.current.clear();
+        pendingAutosaveFields.current.clear();
+        setForm({ title: taskConflict.title, description: taskConflict.description ?? "", status: taskConflict.status, priority: taskConflict.priority, dueDate: taskConflict.dueDate });
+        setSavedDescription(taskConflict.description ?? "");
+        setDescriptionBaseUpdatedAt(taskConflict.updatedAt.toISOString());
+        setDescriptionDraft(taskConflict.description ?? "");
+        setIsEditingDescription(false);
+        setHasDescriptionDraft(false);
+        setIsStaleDescriptionDraft(false);
+        removeDescriptionDraft();
+        setTaskConflict(null);
+        setIsTitleEditing(false);
+    }
+
+    async function finishTitleEditing() {
+        if (!task) return;
+        const title = form.title.trim();
+        if (!title || title.length > 50) {
+            setForm((current) => ({ ...current, title: task.title }));
+            setIsTitleEditing(false);
+            return;
+        }
+        const saved = await persistTitle(title);
+        if (!saved) setForm((current) => ({ ...current, title: task.title }));
+        setIsTitleEditing(false);
     }
 
     return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
@@ -581,7 +679,23 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
             <div className="grid min-h-0 flex-1 md:grid-cols-[1.2fr_0.88fr]">
                 <form onSubmit={handleSubmit} className="flex min-h-0 flex-col overflow-y-auto p-5 sm:p-7">
                     <h2 id="task-modal-title" className="mb-5 text-xl font-semibold">{isEditing ? "Editar tarefa" : "Nova tarefa"}</h2>
-                    <div className="space-y-2"><label htmlFor="task-title" className="text-sm font-medium">Título</label><input id="task-title" autoFocus required maxLength={50} value={form.title} onChange={(e) => setForm((v) => ({...v,title:e.target.value}))} onBlur={(e) => { if (task) void persistTitle(e.target.value.trim()); }} placeholder="Ex.: Criar página de login" className="w-full rounded-lg border border-input bg-background px-3.5 py-3 text-base font-medium outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"/></div>
+                    <div className="space-y-2">
+                        <label htmlFor="task-title" className="text-sm font-medium">Título</label>
+                        {task && !isTitleEditing ? (
+                            <button id="task-title" type="button" onClick={() => setIsTitleEditing(true)} disabled={Boolean(taskConflict)} className="block w-full rounded-lg border border-transparent px-3.5 py-3 text-left text-base font-semibold transition hover:border-border hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed">
+                                <span className="sr-only">Editar título: </span>{task.title}
+                            </button>
+                        ) : (
+                            <input id="task-title" autoFocus={Boolean(task)} required maxLength={50} value={form.title} onChange={(e) => setForm((v) => ({...v,title:e.target.value}))} onBlur={() => { if (cancelTitleEdit.current) { cancelTitleEdit.current = false; return; } if (task && isTitleEditing) void finishTitleEditing(); }} onKeyDown={(event) => {
+                                if (task && event.key === "Enter") { event.preventDefault(); void finishTitleEditing(); }
+                                if (task && event.key === "Escape") { event.preventDefault(); cancelTitleEdit.current = true; setForm((current) => ({ ...current, title: task.title })); setIsTitleEditing(false); }
+                            }} placeholder="Ex.: Criar página de login" className="w-full rounded-lg border border-input bg-background px-3.5 py-3 text-base font-medium outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"/>
+                        )}
+                    </div>
+                    {taskConflict && <div role="alert" className="mt-3 flex flex-col gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-foreground sm:flex-row sm:items-center sm:justify-between">
+                        <span>Outra pessoa alterou esta tarefa. Suas mudanças locais foram mantidas, mas ainda não foram salvas.</span>
+                        <button type="button" onClick={loadConflictingTask} className="shrink-0 rounded-md border border-border px-2.5 py-1.5 font-medium hover:bg-secondary">Carregar alterações</button>
+                    </div>}
                     <section className="mt-5 space-y-3">
                         <div className="flex items-center justify-between gap-3">
                             <h3 className="flex items-center gap-2 text-sm font-semibold"><Tag size={15}/>Etiquetas</h3>
@@ -653,8 +767,8 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                         </div>
                     </section>
                     <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                        <label className="space-y-2 text-sm font-medium">Coluna<select value={form.status} onChange={(e) => { setForm((v) => ({...v,status:e.target.value})); autosaveField("status", e.target.value); }} className="select-control block w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal">{columns.map((column) => <option key={column.id} value={column.id}>{column.name}</option>)}</select></label>
-                        <label className="space-y-2 text-sm font-medium">Prioridade<select value={form.priority} onChange={(e) => { const priority = e.target.value as TaskFormData["priority"]; setForm((v) => ({...v,priority})); autosaveField("priority", priority); }} className="select-control block w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"><option value="low">Baixa</option><option value="medium">Média</option><option value="high">Alta</option></select></label>
+                        <label className="space-y-2 text-sm font-medium">Coluna<select id="task-status" value={form.status} onChange={(e) => { setForm((v) => ({...v,status:e.target.value})); autosaveField("status", e.target.value); }} className="select-control block w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal">{columns.map((column) => <option key={column.id} value={column.id}>{column.name}</option>)}</select></label>
+                        <label className="space-y-2 text-sm font-medium">Prioridade<select id="task-priority" value={form.priority} onChange={(e) => { const priority = e.target.value as TaskFormData["priority"]; setForm((v) => ({...v,priority})); autosaveField("priority", priority); }} className="select-control block w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"><option value="low">Baixa</option><option value="medium">Média</option><option value="high">Alta</option></select></label>
                         <div className="space-y-2 text-sm font-medium sm:col-span-2"><label htmlFor="task-due-date">Data de entrega</label><div className="flex items-center gap-3"><DatePicker id="task-due-date" selected={form.dueDate} onChange={(date: Date | null) => { setForm((v) => ({...v,dueDate:date})); autosaveField("dueDate", date); }} dateFormat="dd/MM/yyyy" placeholderText="Selecione uma data" className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm font-normal"/><button type="button" onClick={() => { setForm((v) => ({...v,dueDate:null})); autosaveField("dueDate", null); }} className="text-sm text-muted-foreground hover:text-primary">Limpar</button></div></div>
                     </div>
                     <footer className="mt-auto flex flex-col-reverse justify-between gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:mt-7">

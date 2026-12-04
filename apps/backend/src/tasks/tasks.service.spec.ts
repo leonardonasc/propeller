@@ -36,6 +36,7 @@ describe('TasksService task validation and activity tracking', () => {
       updatedAt,
     };
     const activities: Record<string, unknown>[] = [];
+    const assignments: Record<string, unknown>[] = [];
     const transaction = {
       select: () => ({
         from: (table: unknown) => ({
@@ -71,6 +72,10 @@ describe('TasksService task validation and activity tracking', () => {
                 ? (values as Record<string, unknown>[])
                 : [values as Record<string, unknown>]),
             );
+            return Promise.resolve();
+          }
+          if (table === schema.taskAssignees) {
+            assignments.push(values as Record<string, unknown>);
             return Promise.resolve();
           }
           return {
@@ -157,6 +162,7 @@ describe('TasksService task validation and activity tracking', () => {
       planLookups: () => planLookups,
       updatedValues: () => updatedValues,
       activities: () => activities,
+      assignments: () => assignments,
       updatedAt,
     };
   }
@@ -187,12 +193,14 @@ describe('TasksService task validation and activity tracking', () => {
     expect(updatedValues()).not.toHaveProperty('status');
   });
 
-  it('rejects duplicate task IDs before starting a bulk move transaction', async () => {
-    const { service, transactionCalls } = createService('free');
+  it('rejects stale task versions before overwriting another member changes', async () => {
+    const { service, updatedValues } = createService('free');
 
-    await expect(service.bulkMove('user', 'project', ['task', 'task'], 'in_progress'))
-      .rejects.toBeInstanceOf(BadRequestException);
-    expect(transactionCalls()).toBe(0);
+    await expect(service.update('user', 'project', 'task', {
+      priority: 'high',
+      expectedUpdatedAt: '2025-12-31T23:59:00.000Z',
+    })).rejects.toBeInstanceOf(ConflictException);
+    expect(updatedValues()).toBeUndefined();
   });
 
   it('rejects task assignees who are not project members or the owner', async () => {
@@ -219,11 +227,13 @@ describe('TasksService task validation and activity tracking', () => {
   });
 
   it('records task creation inside its transaction', async () => {
-    const { service, activities, transactionCalls } = createService('free');
+    const { service, activities, assignments, transactionCalls } = createService('free');
 
     await service.create('user', 'project', { title: 'Created task' });
 
     expect(transactionCalls()).toBe(1);
+    expect(assignments()).toHaveLength(1);
+    expect(assignments()[0]).toMatchObject({ userId: 'user' });
     expect(activities()).toHaveLength(1);
     expect(activities()[0]).toMatchObject({
       action: 'created',

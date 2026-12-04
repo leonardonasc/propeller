@@ -62,7 +62,7 @@ export class UpdateTaskDto extends PartialType(CreateTaskDto) {
   @ApiPropertyOptional({
     type: String,
     format: 'date-time',
-    description: 'Versão esperada da tarefa ao atualizar sua descrição.',
+    description: 'Versão esperada da tarefa para detectar alterações concorrentes.',
   })
   @IsOptional()
   @IsDateString()

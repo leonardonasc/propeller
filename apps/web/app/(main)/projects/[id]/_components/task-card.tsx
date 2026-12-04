@@ -1,6 +1,6 @@
 "use client"
 
-import { Archive, ArchiveRestore, CalendarDays, CircleCheck, Circle, Check } from "lucide-react"
+import { Archive, ArchiveRestore, CalendarDays, CircleCheck, Circle } from "lucide-react"
 import { useSortable } from "@dnd-kit/sortable"
 import type { Task } from "../../../../src/schemas/tasks"
 import ProjectLabelBadge from "./project-label-badge"
@@ -16,12 +16,9 @@ interface TaskCardProps {
     isOverlay?: boolean
     disableDrag?: boolean
     compact?: boolean
-    selectionMode?: boolean
-    selected?: boolean
-    onToggleSelection?: (task: Task) => void
 }
 
-export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive, onRestore, isOverlay = false, disableDrag = false, compact = false, selectionMode = false, selected = false, onToggleSelection }: TaskCardProps) {
+export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive, onRestore, isOverlay = false, disableDrag = false, compact = false }: TaskCardProps) {
     const {
         attributes,
         listeners,
@@ -29,7 +26,7 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
         transform,
         transition,
         isDragging,
-    } = useSortable({ id: task.id, disabled: isOverlay || disableDrag || selectionMode })
+    } = useSortable({ id: task.id, disabled: isOverlay || disableDrag })
 
     return (
         <article
@@ -48,14 +45,12 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
             tabIndex={isOverlay ? -1 : 0}
             onClick={() => {
                 if (isOverlay) return;
-                if (selectionMode) onToggleSelection?.(task);
-                else onEdit(task);
+                onEdit(task);
             }}
             onKeyDown={(event) => {
                 if (!isOverlay && event.target === event.currentTarget && event.key === "Enter") {
                     event.preventDefault();
-                    if (selectionMode) onToggleSelection?.(task);
-                    else onEdit(task);
+                    onEdit(task);
                     return;
                 }
                 listeners?.onKeyDown?.(event);
@@ -65,7 +60,6 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
                 }`}
         >
             <div className="flex items-start justify-between gap-3">
-                {selectionMode && !isOverlay && <button type="button" aria-label={`${selected ? "Desmarcar" : "Selecionar"} ${task.title}`} aria-pressed={selected} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onToggleSelection?.(task); }} className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded border ${selected ? "border-primary bg-primary text-primary-foreground" : "border-input text-transparent"}`}><Check size={13}/></button>}
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                     {task.labels.length > 0 && (
                         <div className="mb-1 flex flex-wrap items-center gap-1.5">
@@ -86,7 +80,7 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
 
 
                 <div className="flex shrink-0 items-center gap-1">
-                    {!selectionMode && onComplete && !task.completedAt && !isOverlay && (
+                    {onComplete && !task.completedAt && !isOverlay && (
                         <button
                             type="button"
                             onPointerDown={(event) => event.stopPropagation()}
@@ -101,7 +95,7 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
                             <CircleCheck size={17} />
                         </button>
                     )}
-                    {!selectionMode && onReopen && task.completedAt && !isOverlay && (
+                    {onReopen && task.completedAt && !isOverlay && (
                         <button
                             type="button"
                             onPointerDown={(event) => event.stopPropagation()}
@@ -116,7 +110,7 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
                         <Circle size={17} />
                         </button>
                     )}
-                    {!selectionMode && onArchive && !isOverlay && (
+                    {onArchive && !isOverlay && (
                         <button
                             type="button"
                             onPointerDown={(event) => event.stopPropagation()}
@@ -131,7 +125,7 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
                             <Archive size={16} aria-hidden="true" />
                         </button>
                     )}
-                    {!selectionMode && onRestore && !isOverlay && (
+                    {onRestore && !isOverlay && (
                         <button
                             type="button"
                             onPointerDown={(event) => event.stopPropagation()}
