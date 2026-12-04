@@ -2435,7 +2435,11 @@ export default function ProjectWorkspace({
                                             </p>
                                         </div>
                                     )}
-                                    {quickCreateColumnId === column.id && taskView === "board" ? (
+                                </div>
+                            </SortableContext>
+                            {taskView === "board" && (
+                                <div className="mt-2 shrink-0">
+                                    {quickCreateColumnId === column.id ? (
                                         <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); void submitQuickCreate(); }}>
                                             <input autoFocus aria-label="Título da nova tarefa" maxLength={50} value={quickCreateTitle} onChange={(event) => setQuickCreateTitle(event.target.value)} placeholder="Digite o título da tarefa" className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus:border-primary" onKeyDown={(event) => { if (event.key === "Escape") { setQuickCreateColumnId(null); setQuickCreateTitle(""); } }} />
                                             <div className="flex justify-end gap-2">
@@ -2443,13 +2447,13 @@ export default function ProjectWorkspace({
                                                 <button type="submit" disabled={!quickCreateTitle.trim() || isQuickCreating} className="rounded-md bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground disabled:opacity-50">Adicionar</button>
                                             </div>
                                         </form>
-                                    ) : taskView === "board" && (
+                                    ) : (
                                         <button type="button" onClick={() => startQuickCreate(column.id)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted-foreground transition hover:bg-secondary hover:text-foreground">
                                             <Plus size={15} aria-hidden="true" /> Adicionar tarefa
                                         </button>
                                     )}
                                 </div>
-                            </SortableContext>
+                            )}
                                 </>
                             )}
                         </TaskColumn>;
