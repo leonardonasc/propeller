@@ -1,11 +1,15 @@
 #main-app[data-theme="night"] {
+  color-scheme: dark;
+  --workspace-outer: #080d1a;
+  --sidebar-surface: #0d1424;
+  --column-surface: #0b1220;
   --background: #080d1a;
   --foreground: #f8fafc;
   --card: #0d1424;
   --card-foreground: #f8fafc;
   --popover: #0d1424;
   --popover-foreground: #f8fafc;
-  --primary: #2563eb;
+  --primary: #315eff;
   --primary-text: #60a5fa;
   --primary-foreground: #ffffff;
   --secondary: #151e30;
@@ -16,7 +20,7 @@
   --accent-foreground: #ffffff;
   --border: #1e293b;
   --input: #1e293b;
-  --ring: #3b82f6;
+  --ring: #315eff;
   --success: #34d399;
   --warning: #fbbf24;
   --danger: #f87171;

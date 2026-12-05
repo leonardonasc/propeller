@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import {
   CalendarDays,
@@ -76,10 +76,11 @@ export function DashboardSidebar() {
   const [isOpen, setIsOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  const [userMenuPosition, setUserMenuPosition] = useState<{ left: number; top: number } | null>(null);
+  const [userMenuPosition, setUserMenuPosition] = useState<{ left: number; top: number; width: number } | null>(null);
   const userMenuButtonRef = useRef<HTMLButtonElement>(null);
+  const userMenuRef = useRef<HTMLDivElement>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const [activeProjectCount, setActiveProjectCount] = useState<number | null>(null);
+  const [pinnedProjects, setPinnedProjects] = useState<{ id: string; name: string }[]>([]);
 
   const { data: session } = authClient.useSession();
   const userName = session?.user.name ?? "Meu perfil";
@@ -87,49 +88,35 @@ export function DashboardSidebar() {
   const isAdmin = session?.user.role === "admin";
 
   useEffect(() => {
-    setIsSidebarCollapsed(
-      window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === "true",
-    );
+    let cancelled = false;
+    const loadPinnedProjects = async () => {
+      try {
+        const response = await fetch(`${API_BASE_PATH}/projects`, { credentials: "include", cache: "no-store" });
+        if (!response.ok) return;
+        const result: unknown = await response.json();
+        if (!Array.isArray(result)) return;
+        const pinned = result.filter((project): project is { id: string; name: string; isPinned: true; archivedAt?: unknown } =>
+          typeof project === "object" && project !== null && "id" in project && typeof project.id === "string" && "name" in project && typeof project.name === "string" && "isPinned" in project && project.isPinned === true && (!("archivedAt" in project) || !project.archivedAt),
+        ).map(({ id, name }) => ({ id, name }));
+        if (!cancelled) setPinnedProjects(pinned);
+      } catch (error) {
+        console.error("Failed to load pinned projects:", error);
+      }
+    };
+    void loadPinnedProjects();
+    window.addEventListener("propeller:projects-changed", loadPinnedProjects);
+    window.addEventListener("focus", loadPinnedProjects);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("propeller:projects-changed", loadPinnedProjects);
+      window.removeEventListener("focus", loadPinnedProjects);
+    };
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    const loadCount = async () => {
-      try {
-        const response = await fetch(`${API_BASE_PATH}/projects/count`, {
-          credentials: "include",
-          cache: "no-store",
-        });
-        if (!response.ok) {
-          throw new Error("Não foi possível carregar a quantidade de projetos.");
-        }
-
-        const result: unknown = await response.json();
-        if (
-          typeof result !== "object" ||
-          result === null ||
-          !("activeProjectCount" in result) ||
-          typeof result.activeProjectCount !== "number" ||
-          !Number.isInteger(result.activeProjectCount) ||
-          result.activeProjectCount < 0
-        ) {
-          throw new Error("A resposta da quantidade de projetos é inválida.");
-        }
-
-        if (!cancelled) setActiveProjectCount(result.activeProjectCount);
-      } catch (error) {
-        console.error("Failed to load active project count:", error);
-        if (!cancelled) setActiveProjectCount(null);
-      }
-    };
-    void loadCount();
-    window.addEventListener("propeller:projects-changed", loadCount);
-    window.addEventListener("focus", loadCount);
-    return () => {
-      cancelled = true;
-      window.removeEventListener("propeller:projects-changed", loadCount);
-      window.removeEventListener("focus", loadCount);
-    };
+    setIsSidebarCollapsed(
+      window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === "true",
+    );
   }, []);
 
   const handleLogout = async () => {
@@ -143,7 +130,7 @@ export function DashboardSidebar() {
     } catch (error) {
       console.error("Logout failed:", error);
       setIsLoggingOut(false);
-      toast.error("Não foi possível sair. Tente novamente.");
+      toast.error("NÃ£o foi possÃ­vel sair. Tente novamente.");
     }
   };
 
@@ -176,26 +163,66 @@ export function DashboardSidebar() {
       const rect = userMenuButtonRef.current?.getBoundingClientRect();
       if (!rect) return;
 
-      const width = 224;
-      const height = Math.min(320, window.innerHeight - 16);
+      const width = Math.min(224, Math.max(0, window.innerWidth - 16));
+      const height = Math.min(userMenuRef.current?.getBoundingClientRect().height || 180, window.innerHeight - 16);
       const isCollapsedDesktop = isSidebarCollapsed && window.matchMedia("(min-width: 768px)").matches;
-      const preferredLeft = isCollapsedDesktop ? rect.right + 8 : rect.left;
+      const rightSideLeft = rect.right + 8;
+      const preferredLeft = isCollapsedDesktop
+        ? rightSideLeft + width <= window.innerWidth - 8
+          ? rightSideLeft
+          : rect.left - width - 8
+        : rect.left;
       const left = Math.max(8, Math.min(preferredLeft, window.innerWidth - width - 8));
-      const top = Math.max(8, Math.min(rect.bottom - height, window.innerHeight - height - 8));
+      const spaceAbove = rect.top - 8;
+      const spaceBelow = window.innerHeight - rect.bottom - 8;
+      const top = spaceAbove >= height + 8
+        ? rect.top - height - 8
+        : spaceBelow >= height + 8
+          ? rect.bottom + 8
+          : Math.max(8, Math.min(rect.top - height - 8, window.innerHeight - height - 8));
 
-      setUserMenuPosition({ left, top });
+      setUserMenuPosition((current) =>
+        current?.left === left && current.top === top && current.width === width
+          ? current
+          : { left, top, width },
+      );
     };
 
     updateUserMenuPosition();
     window.addEventListener("resize", updateUserMenuPosition);
     const resizeObserver = new ResizeObserver(updateUserMenuPosition);
     if (userMenuButtonRef.current) resizeObserver.observe(userMenuButtonRef.current);
+    if (userMenuRef.current) resizeObserver.observe(userMenuRef.current);
 
     return () => {
       window.removeEventListener("resize", updateUserMenuPosition);
       resizeObserver.disconnect();
     };
-  }, [isSidebarCollapsed, isOpen, isUserMenuOpen]);
+  }, [isSidebarCollapsed, isOpen, isUserMenuOpen, userMenuPosition]);
+
+  useEffect(() => {
+    if (!isUserMenuOpen) return;
+
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (userMenuButtonRef.current?.contains(target) || userMenuRef.current?.contains(target)) return;
+      setIsUserMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setIsUserMenuOpen(false);
+      userMenuButtonRef.current?.focus();
+    };
+
+    window.addEventListener("pointerdown", closeOnOutsidePointer);
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      window.removeEventListener("pointerdown", closeOnOutsidePointer);
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [isUserMenuOpen]);
 
   const userMenuContent = (
     <div className="w-full rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-xl shadow-black/30">
@@ -236,11 +263,11 @@ export function DashboardSidebar() {
       {/* Sidebar */}
       <aside
         className={[
-          "fixed inset-y-0 left-0 z-50 flex w-66 shrink-0 flex-col overflow-y-auto",
-          "border-r border-border bg-card px-4 py-7 text-card-foreground md:overflow-x-hidden",
+          "fixed inset-y-0 left-0 z-50 flex w-56 shrink-0 flex-col overflow-y-auto",
+          "m-2 border border-border bg-[var(--sidebar-surface)] px-3 py-4 text-card-foreground md:m-0 md:overflow-x-hidden md:rounded-lg",
           "transition-transform duration-300 ease-out md:transition-[width] md:duration-300 md:ease-in-out",
           "md:static md:translate-x-0",
-          isSidebarCollapsed ? "md:w-16 md:px-0" : "md:w-66",
+          isSidebarCollapsed ? "md:w-14 md:px-0" : "md:w-56",
           isOpen ? "translate-x-0" : "-translate-x-full",
         ].join(" ")}
       >
@@ -248,15 +275,12 @@ export function DashboardSidebar() {
 
         <div
           className={`flex items-center px-2 md:px-0 ${isSidebarCollapsed
-              ? "justify-between md:justify-center"
+              ? "justify-center"
               : "justify-between"
             }`}
         >
           {/* Brand */}
-          <div
-            className={`flex items-center gap-2.5 ${isSidebarCollapsed ? "md:justify-center" : ""
-              }`}
-          >
+          <div className={`flex items-center ${isSidebarCollapsed ? "hidden md:hidden" : ""}`}>
             <span
               className={`text-[17px] font-bold tracking-tight text-card-foreground ${isSidebarCollapsed ? "md:hidden" : ""
                 }`}
@@ -302,12 +326,12 @@ export function DashboardSidebar() {
         </div>
 
         {/* Navigation */}
-        <nav className="mt-9 md:mt-7" aria-label="Navegação principal">
+        <nav className="mt-5" aria-label="Navegação principal">
           <p className={`mb-2 px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground ${isSidebarCollapsed ? "md:hidden" : ""}`}>
             Workspace
           </p>
 
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             {navigationItems.map(({ label, href, icon: Icon, disabled }) => {
               const isActive = pathname === href;
 
@@ -320,10 +344,10 @@ export function DashboardSidebar() {
                   aria-label={label}
                   title={isSidebarCollapsed ? label : undefined}
                   className={[
-                    "group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition",
-                    isSidebarCollapsed ? "md:mx-auto md:h-10 md:w-10 md:justify-center md:px-0 md:py-0" : "",
+                    "group flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] transition",
+                    isSidebarCollapsed ? "md:mx-auto md:h-10 md:w-10 md:justify-center md:rounded-md md:px-0 md:py-0" : "",
                     isActive
-                      ? "bg-primary/10 font-semibold text-primary hover:bg-primary/15"
+                      ? "bg-secondary font-medium text-foreground hover:bg-accent"
                       : "text-muted-foreground hover:bg-secondary hover:text-foreground",
                     disabled
                       ? "cursor-not-allowed opacity-50"
@@ -353,8 +377,20 @@ export function DashboardSidebar() {
           </div>
         </nav>
 
+        <nav className="mt-4" aria-label="Projetos fixados">
+          <p className={`mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground ${isSidebarCollapsed ? "md:hidden" : ""}`}>Fixados</p>
+          <div className="space-y-0.5">
+            {pinnedProjects.map((project) => (
+              <button key={project.id} type="button" onClick={() => handleNavigation(`/projects/${project.id}`)} title={isSidebarCollapsed ? project.name : undefined} aria-label={project.name} className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs text-muted-foreground transition hover:bg-secondary hover:text-foreground ${isSidebarCollapsed ? "md:mx-auto md:size-10 md:justify-center md:px-0" : ""}`}>
+                <span className="grid size-4 shrink-0 place-items-center rounded-sm bg-primary/15 text-[9px] font-semibold text-primary">{project.name.slice(0, 1).toUpperCase()}</span><span className={isSidebarCollapsed ? "md:hidden" : "truncate"}>{project.name}</span>
+              </button>
+            ))}
+            {!pinnedProjects.length && !isSidebarCollapsed && <p className="px-2.5 py-1 text-[11px] text-muted-foreground/70">Nenhum projeto fixado</p>}
+          </div>
+        </nav>
+
         <nav>
-          <p className={`mb-2 mt-6 px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground ${isSidebarCollapsed ? "md:hidden" : ""}`}>
+          <p className={`mb-1.5 mt-5 px-2.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground ${isSidebarCollapsed ? "md:hidden" : ""}`}>
             Outros
           </p>
           <div className="space-y-1">
@@ -368,7 +404,7 @@ export function DashboardSidebar() {
                   aria-label={label}
                   aria-current={isActive ? "page" : undefined}
                   title={isSidebarCollapsed ? label : undefined}
-                  className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition ${isSidebarCollapsed ? "md:mx-auto md:h-10 md:w-10 md:justify-center md:px-0 md:py-0" : ""} ${isActive ? "bg-primary/10 font-semibold text-primary hover:bg-primary/15" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
+                  className={`group flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] transition ${isSidebarCollapsed ? "md:mx-auto md:h-10 md:w-10 md:justify-center md:px-0 md:py-0" : ""} ${isActive ? "bg-secondary font-medium text-foreground hover:bg-accent" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
                 >
                   <Icon size={16} className={isActive ? "text-primary" : "text-muted-foreground transition group-hover:text-foreground"} />
                   <span className={isSidebarCollapsed ? "md:hidden" : ""}>{label}</span>
@@ -381,7 +417,7 @@ export function DashboardSidebar() {
                 onClick={() => handleNavigation("/admin")}
                 aria-label="Administração"
                 title={isSidebarCollapsed ? "Administração" : undefined}
-                className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition ${isSidebarCollapsed ? "md:mx-auto md:h-10 md:w-10 md:justify-center md:px-0 md:py-0" : ""} ${pathname.startsWith("/admin") ? "bg-primary/10 font-semibold text-primary hover:bg-primary/15" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
+                className={`group flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] transition ${isSidebarCollapsed ? "md:mx-auto md:h-10 md:w-10 md:justify-center md:px-0 md:py-0" : ""} ${pathname.startsWith("/admin") ? "bg-secondary font-medium text-foreground hover:bg-accent" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
               >
                 <ShieldCheck size={16} className={pathname.startsWith("/admin") ? "text-primary" : "text-muted-foreground transition group-hover:text-foreground"} />
                 <span className={isSidebarCollapsed ? "md:hidden" : ""}>Administração</span>
@@ -393,23 +429,6 @@ export function DashboardSidebar() {
 
         {/* Bottom */}
         <div className="mt-auto">
-          {/* Plan */}
-          <div className={`mb-4 flex items-center gap-2.5 rounded-lg border border-border bg-secondary/50 px-2.5 py-3 ${isSidebarCollapsed ? "md:hidden" : ""}`}>
-            <div className="grid size-7 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
-              ✦
-            </div>
-
-            <div>
-              <strong className="block text-[11px] font-semibold text-card-foreground">
-                Plano {userPlan === "premium" ? "Premium" : "Free"}
-              </strong>
-
-              <span className="mt-0.5 block text-[10px] text-muted-foreground">
-                {activeProjectCount === null ? "Projetos ativos" : `${activeProjectCount} ${activeProjectCount === 1 ? "projeto ativo" : "projetos ativos"}`}
-              </span>
-            </div>
-          </div>
-
           {/* User menu */}
           <div className="relative">
             <button
@@ -417,9 +436,10 @@ export function DashboardSidebar() {
               type="button"
               onClick={toggleUserMenu}
               aria-expanded={isUserMenuOpen}
+              aria-controls="user-profile-menu"
               aria-label={userName}
               title={isSidebarCollapsed ? userName : undefined}
-              className={`group flex w-full items-center gap-2.5 rounded-lg px-1.5 py-2 text-left transition hover:border-primary/40 hover:bg-secondary ${isSidebarCollapsed ? "md:justify-center md:px-0" : "border border-border"}`}
+              className={`group flex w-full items-center gap-2.5 rounded-md px-1.5 py-2 text-left transition hover:bg-secondary ${isSidebarCollapsed ? "md:justify-center md:px-0" : ""}`}
             >
               <UserAvatar
                 name={userName}
@@ -446,8 +466,8 @@ export function DashboardSidebar() {
 
             {/* Dropdown */}
             {isUserMenuOpen && userMenuPosition && typeof document !== "undefined" && createPortal(
-              <div className="fixed z-[100] w-56" style={{ left: userMenuPosition.left, top: userMenuPosition.top }}>{userMenuContent}</div>,
-              document.body,
+              <div id="user-profile-menu" ref={userMenuRef} className="fixed z-[100] max-h-[calc(100dvh-1rem)] overflow-y-auto" style={{ left: userMenuPosition.left, top: userMenuPosition.top, width: userMenuPosition.width }}>{userMenuContent}</div>,
+              document.getElementById("main-app") ?? document.body,
             )}
           </div>
         </div>

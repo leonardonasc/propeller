@@ -4,9 +4,8 @@ import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
 
 const themes = [
-  { id: "night", label: "Noturno", swatch: "#2563eb" },
-  { id: "light", label: "Claro", swatch: "#4f46e5" },
-  { id: "discord", label: "Cinza", swatch: "#424549" },
+  { id: "night", label: "Noturno", swatch: "#315eff" },
+  { id: "light", label: "Claro", swatch: "#315eff" },
   // { id: "dark", label: "Dark mode", swatch: "#080d1a" },
 ] as const;
 
@@ -41,7 +40,7 @@ export function ThemePicker() {
       <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
         Aparência
       </p>
-      <div className="grid grid-cols-4 gap-2">
+      <div className="flex items-center gap-2">
         {themes.map((theme) => {
           const isSelected = selectedTheme === theme.id;
 
@@ -53,7 +52,7 @@ export function ThemePicker() {
               aria-label={`Usar tema ${theme.label}`}
               aria-pressed={isSelected}
               onClick={() => selectTheme(theme.id)}
-              className={`grid size-9 place-items-center rounded-lg border transition hover:-translate-y-0.5 ${
+              className={`grid size-9 shrink-0 place-items-center rounded-lg border transition hover:-translate-y-0.5 ${
                 isSelected
                   ? "border-primary ring-2 ring-primary/30"
                   : "border-border hover:border-primary/60"
@@ -65,7 +64,7 @@ export function ThemePicker() {
           );
         })}
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">
+      <p className="mt-2 truncate text-xs text-muted-foreground">
         {themes.find((theme) => theme.id === selectedTheme)?.label}
       </p>
     </section>

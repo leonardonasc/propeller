@@ -1,6 +1,5 @@
-import ProjectCreateButton from "../../projects/project-create-button";
+﻿import ProjectCreateButton from "../../projects/project-create-button";
 import { PageHeader } from "../../_components/page-header";
-import { LayoutDashboard } from "lucide-react";
 
 function getDayGreeting() {
   const hour = new Date().getHours();
@@ -12,12 +11,10 @@ function getDayGreeting() {
 export function DashboardHeader({ userName }: { userName: string }) {
   return (
     <PageHeader
-      eyebrow="Visão geral"
-      title={`${getDayGreeting()}, ${userName.split(" ")[0]} 👋`}
-      description="Aqui está o resumo do seu workspace."
+      title={`${getDayGreeting()}, ${userName.split(" ")[0]}`}
+      description="Seu trabalho e seus projetos, em um só lugar."
       actions={<ProjectCreateButton />}
-      icon={LayoutDashboard}
-      className="mb-8"
+      className="mb-6"
     />
   );
 }

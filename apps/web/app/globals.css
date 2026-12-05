@@ -1,99 +1,353 @@
 @import "tailwindcss";
 
+.landing-page {
+  --landing-background: var(--background);
+  --landing-surface: var(--card);
+  --landing-foreground: var(--foreground);
+  --landing-primary: var(--primary);
+  --landing-muted: var(--muted-foreground);
+  --landing-border: var(--border);
+  background: var(--landing-background);
+  color: var(--landing-foreground);
+  font-family: var(--font-body), sans-serif;
+}
+
+.landing-page .landing-display {
+  font-family: var(--font-display), sans-serif;
+}
+
+.landing-page .landing-mono {
+  font-family: var(--font-mono), monospace;
+}
+
+.landing-page .landing-hero-title-wrap {
+  isolation: isolate;
+}
+
+.landing-page .landing-hero-title-wrap::before {
+  position: absolute;
+  z-index: 0;
+  content: "";
+  inset: -0.75rem -1rem -0.5rem;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgb(128 128 128 / 6%) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(128 128 128 / 6%) 1px, transparent 1px);
+  background-position: center;
+  background-size: 56px 56px;
+  -webkit-mask-image: radial-gradient(ellipse 62% 78% at 50% 48%, #000 20%, transparent 100%);
+  mask-image: radial-gradient(ellipse 62% 78% at 50% 48%, #000 20%, transparent 100%);
+}
+
+.landing-page .landing-hero-propeller {
+  position: absolute;
+  top: -0.8em;
+  right: -0.9em;
+  width: clamp(76px, 8vw, 112px);
+  height: clamp(76px, 8vw, 112px);
+  overflow: visible;
+  transform: rotate(-14deg);
+  pointer-events: none;
+}
+
+.landing-page .landing-hero-propeller-blade path {
+  fill: none;
+  stroke: #315eff;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 90;
+  stroke-dashoffset: 90;
+  animation: landing-propeller-draw 650ms cubic-bezier(0.2, 0.75, 0.25, 1) forwards;
+}
+
+.landing-page .landing-hero-propeller-blade:nth-child(1) path { animation-delay: 820ms; }
+.landing-page .landing-hero-propeller-blade:nth-child(2) path { animation-delay: 960ms; }
+.landing-page .landing-hero-propeller-blade:nth-child(3) path { animation-delay: 1100ms; }
+
+.landing-page .landing-hero-propeller-hub {
+  fill: none;
+  stroke: #315eff;
+  stroke-width: 1.8;
+  stroke-dasharray: 16;
+  stroke-dashoffset: 16;
+  animation: landing-propeller-draw 400ms ease-out 1240ms forwards;
+}
+
+.landing-page .landing-paper-plane-track {
+  position: absolute;
+  z-index: 2;
+  top: -1.5rem;
+  left: 50%;
+  width: min(960px, calc(100vw - 32px));
+  height: 0;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.landing-page .landing-paper-plane {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 78px;
+  height: 28px;
+  overflow: visible;
+  offset-anchor: 39px 14px;
+  offset-path: path("M 0 16 C 132 -34 224 -34 316 -4 S 476 14 598 -22 S 806 -35 960 -4");
+  offset-rotate: auto;
+  animation: landing-paper-plane-flight 15s linear infinite;
+}
+
+.landing-page .landing-hero-title-wrap > .landing-paper-plane-track {
+  z-index: 3;
+}
+
+.landing-page .landing-hero-line {
+  animation: landing-hero-enter 700ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.landing-page .landing-hero-line-two {
+  animation-delay: 100ms;
+}
+
+.landing-page .landing-hero-scribble-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+.landing-page .landing-hero-scribble {
+  position: absolute;
+  right: 0;
+  bottom: -0.13em;
+  width: 96%;
+  height: 0.24em;
+  overflow: visible;
+  transform: rotate(-1.5deg);
+}
+
+.landing-page .landing-hero-scribble path {
+  stroke: var(--primary);
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-dasharray: 460;
+  stroke-dashoffset: 460;
+  animation: landing-scribble-draw 850ms ease-out 850ms forwards;
+}
+
+.landing-page .landing-reveal {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.landing-page .landing-reveal[data-reveal-state="pending"] {
+  opacity: 0;
+  transform: translateY(18px);
+}
+
+.landing-page .landing-reveal[data-reveal-state="visible"] {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.landing-page .landing-task-transfer {
+  animation: landing-task-transfer 7s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+@keyframes landing-hero-enter {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes landing-scribble-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes landing-propeller-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes landing-paper-plane-flight {
+  0%, 1.9%, 100% {
+    opacity: 0;
+    offset-distance: 0%;
+  }
+  2% {
+    opacity: 0;
+    offset-distance: 0%;
+  }
+  3% {
+    opacity: 1;
+    offset-distance: 0%;
+  }
+  29.6% {
+    opacity: 1;
+    offset-distance: 100%;
+  }
+  30.6% {
+    opacity: 0;
+    offset-distance: 100%;
+  }
+}
+
+@keyframes landing-task-transfer {
+  0%, 12% {
+    transform: translateX(0);
+  }
+  42%, 55% {
+    transform: translateX(150%);
+  }
+  84%, 94% {
+    transform: translateX(285%);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-page .landing-hero-line,
+  .landing-page .landing-task-transfer,
+  .landing-page .landing-hero-scribble path,
+  .landing-page .landing-hero-propeller-blade path,
+  .landing-page .landing-hero-propeller-hub,
+  .landing-page .landing-paper-plane {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+
+  .landing-page .landing-paper-plane {
+    opacity: 0;
+  }
+
+  .landing-page .landing-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .landing-page .landing-hero-title-wrap::before {
+    inset-inline: -0.5rem;
+    background-size: 52px 52px;
+    -webkit-mask-image: radial-gradient(ellipse 75% 72% at 50% 48%, #000 12%, transparent 100%);
+    mask-image: radial-gradient(ellipse 75% 72% at 50% 48%, #000 12%, transparent 100%);
+  }
+
+  .landing-page .landing-hero-propeller {
+    top: -0.7em;
+    right: -0.65em;
+    width: clamp(52px, 15vw, 76px);
+    height: clamp(52px, 15vw, 76px);
+  }
+
+  .landing-page .landing-paper-plane {
+    offset-path: path("M 0 14 C 42 -26 86 -24 126 -3 S 197 12 228 -13 S 290 -22 330 -2");
+  }
+}
+
+@media (min-width: 641px) and (max-width: 1023px) {
+  .landing-page .landing-paper-plane {
+    offset-path: path("M 0 14 C 96 -32 172 -30 240 -4 S 368 10 455 -18 S 600 -27 720 -3");
+  }
+}
+
 :root {
-  --background: #080d1a;
-  --foreground: #f8fafc;
+  --font-body: Inter;
+  --workspace-outer: #0d0e10;
+  --sidebar-surface: #141517;
+  --column-surface: #121315;
+  --background: #0d0e10;
+  --foreground: #ededf0;
 
-  --card: #0d1424;
-  --card-foreground: #f8fafc;
+  --card: #18191c;
+  --card-foreground: #ededf0;
 
-  --popover: #0d1424;
-  --popover-foreground: #f8fafc;
+  --popover: #1d1e22;
+  --popover-foreground: #ededf0;
 
-  --primary: #2563eb;
+  --primary: #315eff;
   --primary-text: #60a5fa;
   --primary-foreground: #ffffff;
 
-  --secondary: #151e30;
-  --secondary-foreground: #e2e8f0;
+  --secondary: #23242a;
+  --secondary-foreground: #ededf0;
 
-  --muted: #111a2b;
-  --muted-foreground: #94a3b8;
+  --muted: #1d1e22;
+  --muted-foreground: #a1a1aa;
 
   --accent: #1d4ed8;
   --accent-foreground: #ffffff;
 
-  --border: #1e293b;
-  --input: #1e293b;
-  --ring: #3b82f6;
-  --success: #34d399;
+  --border: #27282d;
+  --input: #27282d;
+  --ring: #315eff;
+  --success: #59b48b;
   --warning: #fbbf24;
-  --danger: #f87171;
+  --danger: #d66c6c;
 
-  --radius: 0.625rem;
+  --radius: 0.5rem;
 }
 
 #main-app[data-theme="light"] {
-  --background: #f4f6fb;
-  --foreground: #172033;
+  --workspace-outer: #fafafb;
+  --sidebar-surface: #f1f2f4;
+  --column-surface: #f4f5f7;
+  --background: #fafafb;
+  --foreground: #17181c;
   --card: #ffffff;
-  --card-foreground: #172033;
+  --card-foreground: #20201e;
   --popover: #ffffff;
-  --popover-foreground: #172033;
-  --primary: #4f46e5;
-  --primary-text: #4338ca;
+  --popover-foreground: #17181c;
+  --primary: #315eff;
+  --primary-text: #315eff;
   --primary-foreground: #ffffff;
-  --secondary: #e9edf5;
-  --secondary-foreground: #293449;
-  --muted: #edf0f6;
-  --muted-foreground: #596579;
-  --accent: #4338ca;
+  --secondary: #e9eaee;
+  --secondary-foreground: #33343a;
+  --muted: #f1f2f4;
+  --muted-foreground: #62646d;
+  --accent: #1d4ed8;
   --accent-foreground: #ffffff;
-  --border: #d9dfeb;
-  --input: #d9dfeb;
-  --ring: #6366f1;
-  --success: #047857;
+  --border: #e2e3e7;
+  --input: #e2e3e7;
+  --ring: #315eff;
+  --success: #27845e;
   --warning: #b45309;
   --danger: #b91c1c;
 }
 
 #main-app[data-theme="dark"] {
-  /* Background */
-  --background: #090909;
-  --foreground: #fafafa;
-
-  /* Surfaces */
-  --card: #101010;
-  --card-foreground: #fafafa;
-  --popover: #141414;
-  --popover-foreground: #fafafa;
-
-  /* Primary */
-  --primary: #2563eb;
+  --workspace-outer: #0d0e10;
+  --sidebar-surface: #141517;
+  --column-surface: #121315;
+  color-scheme: dark;
+  --background: #0d0e10;
+  --foreground: #ededf0;
+  --card: #18191c;
+  --card-foreground: #ededf0;
+  --popover: #1d1e22;
+  --popover-foreground: #ededf0;
+  --primary: #315eff;
   --primary-text: #60a5fa;
   --primary-foreground: #ffffff;
-
-  /* Secondary */
-  --secondary: #1a1a1a;
-  --secondary-foreground: #e5e5e5;
-
-  /* Muted */
-  --muted: #141414;
+  --secondary: #23242a;
+  --secondary-foreground: #ededf0;
+  --muted: #1d1e22;
   --muted-foreground: #a1a1aa;
-
-  /* Accent */
-  --accent: #1c1c1c;
+  --accent: #27282d;
   --accent-foreground: #60a5fa;
-
-  /* Borders & inputs */
-  --border: #262626;
-  --input: #262626;
-  --ring: #2563eb;
-
-  /* Status */
-  --success: #4ade80;
+  --border: #27282d;
+  --input: #27282d;
+  --ring: #315eff;
+  --success: #59b48b;
   --warning: #facc15;
-  --danger: #f87171;
+  --danger: #d66c6c;
 }
 
 #main-app[data-theme="discord"] {
@@ -104,8 +358,8 @@
   --card-foreground: #f2f3f5;
   --popover: #1e1f22;
   --popover-foreground: #f2f3f5;
-  --primary: #5865f2;
-  --primary-text: #a5adff;
+  --primary: #315eff;
+  --primary-text: #60a5fa;
   --primary-foreground: #ffffff;
   --secondary: #3e4148;
   --secondary-foreground: #dbdee1;
@@ -115,7 +369,7 @@
   --accent-foreground: #ffffff;
   --border: #4b4e56;
   --input: #4b4e56;
-  --ring: #5865f2;
+  --ring: #315eff;
   --success: #23a559;
   --warning: #f0b232;
   --danger: #f23f43;
@@ -153,9 +407,12 @@
   --color-warning: var(--warning);
   --color-danger: var(--danger);
 
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 8px;
+  --radius-2xl: 8px;
+  --radius-3xl: 8px;
 }
 
 * {
@@ -175,9 +432,27 @@ body {
   min-height: 100vh;
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-body), Arial, Helvetica, sans-serif;
+  font-family: var(--font-body), sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+#main-app[data-theme="light"] {
+  --workspace-outer: #f1f2f4;
+  --sidebar-surface: #f7f8fa;
+}
+
+#main-app[data-theme="dark"] {
+  --workspace-outer: #08090a;
+  --sidebar-surface: #111214;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-display), sans-serif;
+}
+
+.font-mono {
+  font-family: var(--font-mono), monospace;
 }
 
 .select-control {
@@ -188,7 +463,7 @@ body {
   background-position: right 0.75rem center;
   background-size: 1rem;
   border: 1px solid var(--input);
-  border-radius: 0.75rem;
+  border-radius: var(--radius);
   background-color: var(--background);
   color: var(--foreground);
   font-family: inherit;
@@ -239,8 +514,4 @@ a {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--muted-foreground);
-}
-.font-system {
-  --font-body: Arial, Helvetica, sans-serif;
-  --font-mono: "Courier New", monospace;
 }

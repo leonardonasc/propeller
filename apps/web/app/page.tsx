@@ -1,144 +1,144 @@
-import {
-  ArrowRight,
-  CalendarDays,
-  CheckCircle2,
-  Columns3,
-  FolderKanban,
-  Sparkles,
-  Target,
-} from "lucide-react";
+import type { Metadata } from "next";
 import LandingNav from "../components/landing/landing-nav";
-import ProductPreview from "../components/landing/product-preview";
-import { PricingSection } from "../components/landing/pricing-section";
-import PublicFooter from "../components/public-footer";
 import LandingStartButton from "../components/landing/landing-start-button";
 import { LandingSessionProvider } from "../components/landing/landing-session";
-import type { Metadata } from "next";
+import LandingReveal from "../components/landing/landing-reveal";
+import ProductPreview from "../components/landing/product-preview";
+import {
+  CollaborationSection,
+  FinalCallToAction,
+  PlanningSection,
+  ProjectManagementSection,
+} from "../components/landing/landing-sections";
+import { PricingSection } from "../components/landing/pricing-section";
+import PublicFooter from "../components/public-footer";
 
 export const metadata: Metadata = {
-  title: "Organize projetos, tarefas e rotina",
-  description: "Organize projetos, tarefas e rotina em um só lugar. Transforme ideias em progresso com o Propeller.",
+  title: "Deixe suas ideias decolarem do papel",
+  description:
+    "Organize projetos, conecte sua equipe e transforme ideias em resultados com o Propeller.",
 };
-
-const features = [
-  { icon: Target, title: "Clareza", text: "Saiba o que importa agora." },
-  { icon: FolderKanban, title: "Organização", text: "Tudo no lugar certo." },
-  { icon: Sparkles, title: "Progresso", text: "Veja suas ideias avançarem." },
-];
-
-const workflow = [
-  {
-    step: "01",
-    title: "Crie um projeto",
-    description: "Reúna objetivos, contexto e tarefas em um espaço fácil de acompanhar.",
-  },
-  {
-    step: "02",
-    title: "Organize o trabalho",
-    description: "Divida as tarefas em etapas e adapte as colunas ao seu jeito de trabalhar.",
-  },
-  {
-    step: "03",
-    title: "Acompanhe o progresso",
-    description: "Visualize prazos, conclua tarefas e saiba o que merece atenção agora.",
-  },
-];
-
-const productFeatures = [
-  {
-    icon: Columns3,
-    title: "Quadros flexíveis",
-    description: "Organize as tarefas por etapas e personalize as colunas de cada projeto.",
-  },
-  {
-    icon: CalendarDays,
-    title: "Prazos em contexto",
-    description: "Consulte seus compromissos e datas importantes em um calendário.",
-  },
-  {
-    icon: CheckCircle2,
-    title: "Conclusões visíveis",
-    description: "Separe as tarefas concluídas das que ainda estão em andamento.",
-  },
-];
 
 export default function HomePage() {
   return (
     <LandingSessionProvider>
-    <main className="min-h-screen overflow-x-hidden bg-[#080d1a] text-white">
-      <LandingNav />
-      <section id="inicio" className="relative overflow-hidden px-5 pb-0 pt-40 sm:px-8 sm:pt-44 lg:px-10 lg:pt-48">
-        <div className="pointer-events-none absolute left-1/2 top-20 h-125 w-175 -translate-x-1/2 rounded-full bg-blue-600/10 blur-[120px]" />
-        <div className="relative mx-auto max-w-5xl text-center">
-          <div className="mx-auto mb-7 flex w-fit items-center gap-2 rounded-full border border-blue-400/20 bg-blue-500/5 px-3.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-blue-300 sm:text-xs">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-blue-400" /> Seu espaço para fazer acontecer
-          </div>
-          <h1 className="mx-auto max-w-4xl text-[clamp(2.8rem,8vw,6.8rem)] font-medium leading-[0.93] tracking-[-0.055em] text-white">
-            Organize o trabalho.<br /><span className="text-slate-400">Mova seus planos.</span>
-          </h1>
-          <p className="mx-auto mt-7 max-w-2xl text-sm leading-6 text-slate-400 sm:text-base sm:leading-7 lg:text-lg">
-            O Propeller reúne projetos, tarefas, rotina e tudo que você precisa para transformar ideias em progresso real — sem complicar o seu dia.
-          </p>
-          <div className="mt-8 flex justify-center"><LandingStartButton /></div>
-        </div>
-        <div className="relative mx-auto mt-20 grid max-w-4xl grid-cols-1 divide-y divide-white/10 border-y border-white/10 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-          {features.map(({ icon: Icon, title, text }) => (
-            <div key={title} className="mx-auto grid w-full max-w-[280px] grid-cols-[36px_minmax(0,1fr)] items-center gap-3 px-5 py-5 sm:mx-0 sm:flex sm:w-auto sm:max-w-none sm:flex-col sm:py-7">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-blue-400"><Icon size={16} /></div>
-              <div className="text-left sm:text-center"><p className="text-xs font-medium text-slate-200">{title}</p><p className="mt-1 text-[11px] text-slate-400">{text}</p></div>
-            </div>
-          ))}
-        </div>
-        <ProductPreview />
-      </section>
-      <section id="como-funciona" className="scroll-mt-24 border-t border-white/10 px-5 py-20 sm:px-8 sm:py-24 lg:px-10">
-        <div className="mx-auto max-w-6xl">
-          <div className="max-w-2xl">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-300">Como funciona</p>
-            <h2 className="mt-3 text-3xl font-semibold tracking-tight text-white sm:text-4xl">Do plano à próxima entrega.</h2>
-            <p className="mt-3 text-sm leading-6 text-slate-400 sm:text-base">
-              Um fluxo simples para transformar objetivos em passos concretos e acompanhar cada avanço.
+      <main
+        className="landing-page min-h-screen overflow-x-clip"
+      >
+        <LandingNav />
+
+        <section
+          id="inicio"
+          aria-labelledby="hero-title"
+          className="px-5 pb-16 pt-24 sm:px-8 sm:pb-20 sm:pt-32 lg:px-10 lg:pb-24 lg:pt-36"
+        >
+          <div className="mx-auto max-w-6xl text-center">
+            <p className="landing-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground sm:text-xs">
+              Projetos, tarefas e ideias em movimento
             </p>
-          </div>
-          <div className="mt-9 grid gap-3 md:grid-cols-3">
-            {workflow.map(({ step, title, description }) => (
-              <article key={step} className="rounded-2xl border border-white/10 bg-[#0d1424] p-5 sm:p-6">
-                <p className="text-xs font-semibold tracking-[0.16em] text-blue-300">{step}</p>
-                <h3 className="mt-4 text-base font-semibold text-white">{title}</h3>
-                <p className="mt-2 text-sm leading-6 text-slate-400">{description}</p>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-      <section id="recursos" className="scroll-mt-24 border-t border-white/10 bg-[#0b1220] px-5 py-20 sm:px-8 sm:py-24 lg:px-10">
-        <div className="mx-auto max-w-6xl">
-          <div className="max-w-2xl">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-300">Recursos</p>
-            <h2 className="mt-3 text-3xl font-semibold tracking-tight text-white sm:text-4xl">Tudo conectado ao seu trabalho.</h2>
-            <p className="mt-3 text-sm leading-6 text-slate-400 sm:text-base">
-              Organize projetos, tarefas e prazos sem perder de vista o que já avançou.
-            </p>
-          </div>
-          <div className="mt-9 grid gap-3 md:grid-cols-3">
-            {productFeatures.map(({ icon: Icon, title, description }) => (
-              <article key={title} className="rounded-2xl border border-white/10 bg-[#080d1a] p-5 sm:p-6">
-                <span className="grid size-10 place-items-center rounded-xl border border-blue-400/20 bg-blue-500/10 text-blue-300">
-                  <Icon size={18} />
+            <div className="landing-hero-title-wrap relative mx-auto mt-7">
+              <div className="landing-paper-plane-track" aria-hidden="true">
+                <svg className="landing-paper-plane" viewBox="0 0 78 28" fill="none" focusable="false">
+                  <defs>
+                    <linearGradient id="landing-plane-trail" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0" stopColor="#315EFF" stopOpacity="0.08" />
+                      <stop offset="1" stopColor="#315EFF" stopOpacity="0.75" />
+                    </linearGradient>
+                  </defs>
+                  <path d="M2 17C14 12 28 18 48 12" stroke="url(#landing-plane-trail)" strokeWidth="1.5" strokeLinecap="round" strokeDasharray="1 5" />
+                  <path d="M53 9C58 5 69 3 75 2C73 8 68 18 62 22L61 15L56 13C61 12 67 8 71 5" stroke="#315EFF" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </div>
+              <h1
+                id="hero-title"
+                className="landing-hero-title landing-display relative z-[1] mx-auto max-w-5xl text-[clamp(3.25rem,10.4vw,8rem)] font-bold leading-[0.88] tracking-[-0.075em] text-foreground"
+              >
+                <span className="landing-hero-line landing-hero-line-one block">
+                  <span className="landing-hero-first-phrase relative inline-block">
+                    Deixe suas ideias
+                    <svg className="landing-hero-propeller" viewBox="0 0 60 60" fill="none" aria-hidden="true" focusable="false">
+                      <path d="M11 18L5 15M13 12L8 8" stroke="#315EFF" strokeWidth="1.8" strokeLinecap="round" />
+                      <g className="landing-hero-propeller-blade">
+                        <path d="M29 28C24 20 18 15 12 12C7 9 6 5 9 2C16 3 22 8 26 14C29 19 31 24 31 28" />
+                      </g>
+                      <g className="landing-hero-propeller-blade" transform="rotate(120 30 30)">
+                        <path d="M29 28C24 20 18 15 12 12C7 9 6 5 9 2C16 3 22 8 26 14C29 19 31 24 31 28" />
+                      </g>
+                      <g className="landing-hero-propeller-blade" transform="rotate(240 30 30)">
+                        <path d="M29 28C24 20 18 15 12 12C7 9 6 5 9 2C16 3 22 8 26 14C29 19 31 24 31 28" />
+                      </g>
+                      <path className="landing-hero-propeller-hub" d="M32.2 30C32.2 31.22 31.22 32.2 30 32.2C28.78 32.2 27.8 31.22 27.8 30C27.8 28.78 28.78 27.8 30 27.8C31.22 27.8 32.2 28.78 32.2 30Z" />
+                    </svg>
+                  </span>
                 </span>
-                <h3 className="mt-4 text-base font-semibold text-white">{title}</h3>
-                <p className="mt-2 text-sm leading-6 text-slate-400">{description}</p>
-              </article>
-            ))}
+
+                <span className="landing-hero-line landing-hero-line-two block text-primary">
+                  decolarem
+                </span>
+
+                <span className="landing-hero-line block text-muted-foreground">
+                  <span className="landing-hero-scribble-wrap">
+                    <span className="landing-hero-scribble-text">
+                      do papel.
+                    </span>
+
+                    <svg
+                      className="landing-hero-scribble"
+                      viewBox="0 0 430 28"
+                      fill="none"
+                      aria-hidden="true"
+                      focusable="false"
+                    >
+                      <path d="M5 19C74 24 143 9 212 14C276 19 345 22 424 7" />
+                    </svg>
+                  </span>
+                </span>
+              </h1>
+            </div>
+            <p className="mx-auto mt-7 max-w-xl text-base leading-7 text-muted-foreground sm:mt-8 sm:text-lg sm:leading-8">
+              Organize projetos, conecte sua equipe e transforme ideias em resultados.
+            </p>
+            <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <LandingStartButton />
+              <a
+                href="#produto"
+                className="inline-flex h-12 items-center justify-center gap-2 rounded-md border border-border px-5 text-sm font-medium text-foreground transition-colors hover:border-muted-foreground hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#315EFF]"
+              >
+                Conheça o produto
+              </a>
+            </div>
           </div>
-          <a href="/#precos" className="mt-7 inline-flex items-center gap-2 text-sm font-semibold text-blue-300 transition hover:text-white">
-            Conheça os planos <ArrowRight size={15} />
-          </a>
-        </div>
-      </section>
-      <PricingSection />
-      <PublicFooter />
-    </main>
+
+          <LandingReveal className="mx-auto mt-16 max-w-[1440px] sm:mt-20 lg:mt-24">
+            <ProductPreview />
+          </LandingReveal>
+          <div className="mx-auto mt-5 flex max-w-[1440px] justify-between border-t border-border pt-3">
+            <p className="landing-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground sm:text-[10px]">
+              Demonstração do produto · Dados ilustrativos
+            </p>
+            <p className="landing-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground sm:text-[10px]">
+              01 / Visão geral
+            </p>
+          </div>
+        </section>
+
+        <LandingReveal>
+          <ProjectManagementSection />
+        </LandingReveal>
+        <LandingReveal>
+          <CollaborationSection />
+        </LandingReveal>
+        <LandingReveal>
+          <PlanningSection />
+        </LandingReveal>
+        <LandingReveal>
+          <PricingSection />
+        </LandingReveal>
+        <LandingReveal>
+          <FinalCallToAction />
+        </LandingReveal>
+        <PublicFooter variant="landing" />
+      </main>
     </LandingSessionProvider>
   );
 }

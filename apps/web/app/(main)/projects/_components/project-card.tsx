@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { Archive, ArrowUpRight, Pin, RotateCcw } from "lucide-react";
@@ -13,13 +13,14 @@ interface ProjectCardProps {
   accessRole: "owner" | "member";
   isPinned: boolean;
   archived?: boolean;
+  layout?: "list" | "grid";
   selection?: {
     selected: boolean;
     onToggle: () => void;
   };
 }
 
-export function ProjectCard({ id, name, description, accessRole, isPinned, archived = false, selection }: ProjectCardProps) {
+export function ProjectCard({ id, name, description, accessRole, isPinned, archived = false, selection, layout = "grid" }: ProjectCardProps) {
   const router = useRouter();
   const isOwner = accessRole === "owner";
 
@@ -30,20 +31,21 @@ export function ProjectCard({ id, name, description, accessRole, isPinned, archi
       toast.success(archived ? "Projeto restaurado." : "Projeto arquivado.");
       window.location.reload();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível atualizar o projeto.");
+      toast.error(error instanceof Error ? error.message : "NÃ£o foi possÃ­vel atualizar o projeto.");
     }
   }
   async function togglePin() {
     try {
       await setProjectPinned(id, !isPinned);
+      window.dispatchEvent(new Event("propeller:projects-changed"));
       toast.success(isPinned ? "Projeto desafixado." : "Projeto fixado no topo.");
       router.refresh();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível fixar o projeto.");
+      toast.error(error instanceof Error ? error.message : "NÃ£o foi possÃ­vel fixar o projeto.");
     }
   }
   return (
-    <article className={`group rounded-xl border bg-card p-4 transition duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-xl hover:shadow-black/10 ${selection?.selected ? "border-primary ring-1 ring-primary/30" : "border-border"}`}>
+    <article className={`group ${layout === "list" ? "flex items-center gap-4 px-2" : "rounded-lg border bg-card p-3.5"} transition ${layout === "grid" ? "hover:border-primary/40" : "hover:bg-secondary/40"} ${selection?.selected ? "border-primary ring-1 ring-primary/30" : layout === "grid" ? "border-border" : ""}`}>
       {selection && (
         <label className="mb-3 flex w-fit cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground">
           <input
@@ -56,9 +58,9 @@ export function ProjectCard({ id, name, description, accessRole, isPinned, archi
           Selecionar
         </label>
       )}
-      <Link href={`/projects/${id}`} className="block">
-        <div className="mb-4 flex items-start justify-between gap-3">
-          <div className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-xs font-semibold text-primary">{name.charAt(0).toUpperCase()}</div>
+      <Link href={`/projects/${id}`} className={layout === "list" ? "flex min-w-0 flex-1 items-center gap-3 py-2" : "block"}>
+        <div className={`flex items-center gap-3 ${layout === "grid" ? "mb-3 justify-between" : "shrink-0"}`}>
+          <div className="flex size-7 items-center justify-center rounded-md bg-secondary text-xs font-semibold text-muted-foreground">{name.charAt(0).toUpperCase()}</div>
           <div className="flex items-center gap-2">
             <span className={`inline-flex items-center gap-1.5 text-xs ${archived ? "text-danger" : "text-success"}`}>
               <span aria-hidden="true" className={`size-2 rounded-full ${archived ? "bg-danger" : "bg-success"}`} />
@@ -68,10 +70,12 @@ export function ProjectCard({ id, name, description, accessRole, isPinned, archi
             <ArrowUpRight size={16} className="text-muted-foreground transition group-hover:text-primary"/>
           </div>
         </div>
-        <h2 className="text-sm font-semibold transition-colors group-hover:text-primary">{name}</h2>
-        <p className="mt-1.5 line-clamp-2 min-h-10 text-[13px] leading-5 text-muted-foreground">{description || "Sem descrição para este projeto."}</p>
+        <span className="min-w-0 flex-1">
+          <h2 className="truncate text-sm font-medium transition-colors group-hover:text-primary">{name}</h2>
+          <p className="mt-0.5 truncate text-xs text-muted-foreground">{description || "Sem descrição para este projeto."}</p>
+        </span>
       </Link>
-      {isOwner && <div className="mt-4 flex items-center justify-between gap-2 border-t border-border pt-3">
+      {isOwner && <div className={`flex items-center justify-end gap-1 ${layout === "grid" ? "mt-3 border-t border-border pt-2" : "shrink-0"}`}>
         <div className="flex items-center gap-1">
           <button
             type="button"

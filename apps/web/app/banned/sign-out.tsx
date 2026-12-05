@@ -11,7 +11,7 @@ export function BannedSignOut() {
     window.location.assign("/");
   }
   return (
-    <button type="button" onClick={signOut} disabled={loading} className="rounded-lg border border-white/15 px-4 py-2.5 text-sm font-medium text-slate-200 transition hover:bg-white/5 disabled:opacity-50">
+    <button type="button" onClick={signOut} disabled={loading} className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium text-foreground transition hover:bg-secondary/60 disabled:opacity-50">
       {loading ? "Saindo..." : "Sair da conta"}
     </button>
   );

@@ -32,7 +32,7 @@ export function GoogleOAuthButton() {
       type="button"
       onClick={handleSignIn}
       disabled={isLoading}
-      className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-[#111a2b] px-4 text-sm font-semibold text-white transition hover:bg-[#172238] disabled:cursor-not-allowed disabled:opacity-60"
+      className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-border bg-secondary px-4 text-sm font-semibold text-foreground transition hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-60"
     >
       {isLoading ? (
         <LoaderCircle size={17} className="animate-spin" aria-hidden="true" />

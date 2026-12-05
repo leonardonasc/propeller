@@ -59,7 +59,7 @@ export function LoginForm({ onVerificationRequired, onForgotPassword }: LoginFor
             <div className="space-y-2">
                 <label
                     htmlFor="email"
-                    className="text-sm font-medium text-slate-300"
+                    className="text-sm font-medium text-foreground"
                 >
                     Email
                 </label>
@@ -69,7 +69,7 @@ export function LoginForm({ onVerificationRequired, onForgotPassword }: LoginFor
                     type="email"
                     placeholder="voce@email.com"
                     {...register("email", { required: "Email é obrigatório" })}
-                    className="h-11 w-full rounded-lg border border-slate-800 bg-[#0d1424] px-3.5 text-sm text-white placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10"
+                    className="h-11 w-full rounded-lg border border-input bg-card px-3.5 text-sm text-foreground placeholder:text-muted-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10"
                     required
                 />
                 {formState.errors.email && (
@@ -82,7 +82,7 @@ export function LoginForm({ onVerificationRequired, onForgotPassword }: LoginFor
             <div className="space-y-2">
                 <label
                     htmlFor="password"
-                    className="text-sm font-medium text-slate-300"
+                    className="text-sm font-medium text-foreground"
                 >
                     Senha
                 </label>
@@ -94,7 +94,7 @@ export function LoginForm({ onVerificationRequired, onForgotPassword }: LoginFor
                         autoComplete="current-password"
                         placeholder="••••••••"
                         {...register("password", { required: "Senha é obrigatória" })}
-                        className="h-11 w-full rounded-lg border border-slate-800 bg-[#0d1424] px-3.5 pr-11 text-sm text-white placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10"
+                        className="h-11 w-full rounded-lg border border-input bg-card px-3.5 pr-11 text-sm text-foreground placeholder:text-muted-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10"
                         required
                     />
                     <button
@@ -102,7 +102,7 @@ export function LoginForm({ onVerificationRequired, onForgotPassword }: LoginFor
                         aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
                         aria-pressed={showPassword}
                         onClick={() => setShowPassword((visible) => !visible)}
-                        className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 transition hover:text-white"
+                        className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground transition hover:text-foreground"
                     >
                         {showPassword ? <EyeOff aria-hidden="true" size={18} /> : <Eye aria-hidden="true" size={18} />}
                     </button>
@@ -118,7 +118,7 @@ export function LoginForm({ onVerificationRequired, onForgotPassword }: LoginFor
                 <button
                     type="button"
                     onClick={onForgotPassword}
-                    className="text-sm font-medium text-blue-400 transition hover:text-blue-300"
+                    className="text-sm font-medium text-primary transition hover:text-primary/80"
                 >
                     Esqueci minha senha
                 </button>
@@ -127,7 +127,7 @@ export function LoginForm({ onVerificationRequired, onForgotPassword }: LoginFor
             <button
                 type="submit"
                 disabled={formState.isSubmitting}
-                className="h-11 w-full rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+                className="h-11 w-full rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm shadow-primary/20 transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
             >
                 Entrar
             </button>

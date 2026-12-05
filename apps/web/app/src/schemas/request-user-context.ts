@@ -8,6 +8,7 @@ export const requestUserAuthorizationSchema = z.object({
 });
 
 export const requestUserContextSchema = z.object({
+  id: z.string(),
   name: z.string(),
   username: z.string(),
   email: z.string(),

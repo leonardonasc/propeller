@@ -18,10 +18,10 @@ export default function LandingStartButton({
       : "Plano atual"
     : session
       ? "Abrir dashboard"
-      : "Começar gratuitamente";
+      : "Comece gratuitamente";
   const className = variant === "outline"
-    ? "group inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-white/15 text-sm font-semibold text-white transition hover:bg-white/5 disabled:opacity-60"
-    : "group flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-500 disabled:opacity-60 sm:w-auto";
+    ? "group inline-flex h-12 w-full items-center justify-center gap-2 rounded-md border border-border text-sm font-semibold text-foreground transition-colors hover:border-muted-foreground hover:bg-card disabled:opacity-60"
+    : "group inline-flex h-12 w-full items-center justify-center gap-2 rounded-md bg-primary px-5 text-sm font-semibold text-white transition-colors hover:bg-primary/90 disabled:opacity-60 sm:w-auto";
   return <button
     type="button"
     onClick={isPlanStatus ? undefined : start}

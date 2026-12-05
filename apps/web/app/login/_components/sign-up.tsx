@@ -68,11 +68,11 @@ export function RegisterForm({ onVerificationRequired }: RegisterFormProps) {
             className="mx-auto w-full max-w-md space-y-5"
         >
             <div className="mb-7">
-                <h2 className="text-2xl font-semibold tracking-tight text-white">
+                <h2 className="text-2xl font-semibold tracking-tight text-foreground">
                     Criar conta
                 </h2>
 
-                <p className="mt-2 text-sm text-slate-400">
+                <p className="mt-2 text-sm text-muted-foreground">
                     Crie sua conta para começar a organizar seus projetos.
                 </p>
             </div>
@@ -80,7 +80,7 @@ export function RegisterForm({ onVerificationRequired }: RegisterFormProps) {
             <div className="space-y-2">
                 <label
                     htmlFor="name"
-                    className="text-sm font-medium text-slate-300"
+                    className="text-sm font-medium text-foreground"
                 >
                     Nome
                 </label>
@@ -90,7 +90,7 @@ export function RegisterForm({ onVerificationRequired }: RegisterFormProps) {
                     type="text"
                     placeholder="Seu nome"
                     {...register("name", { required: "Nome é obrigatório" })}
-                    className="h-11 w-full rounded-lg border border-slate-800 bg-[#0d1424] px-3.5 text-sm text-white placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10"
+                    className="h-11 w-full rounded-lg border border-input bg-card px-3.5 text-sm text-foreground placeholder:text-muted-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10"
                     required
                 />
                 {formState.errors.name && (
@@ -103,7 +103,7 @@ export function RegisterForm({ onVerificationRequired }: RegisterFormProps) {
             <div className="space-y-2">
                 <label
                     htmlFor="register-email"
-                    className="text-sm font-medium text-slate-300"
+                    className="text-sm font-medium text-foreground"
                 >
                     Email
                 </label>
@@ -113,7 +113,7 @@ export function RegisterForm({ onVerificationRequired }: RegisterFormProps) {
                     type="email"
                     placeholder="voce@email.com"
                     {...register("email", { required: "Email é obrigatório" })}
-                    className="h-11 w-full rounded-lg border border-slate-800 bg-[#0d1424] px-3.5 text-sm text-white placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10"
+                    className="h-11 w-full rounded-lg border border-input bg-card px-3.5 text-sm text-foreground placeholder:text-muted-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10"
                     required
                 />
                 {formState.errors.email && (
@@ -126,7 +126,7 @@ export function RegisterForm({ onVerificationRequired }: RegisterFormProps) {
             <div className="space-y-2">
                 <label
                     htmlFor="register-password"
-                    className="text-sm font-medium text-slate-300"
+                    className="text-sm font-medium text-foreground"
                 >
                     Senha
                 </label>
@@ -138,7 +138,7 @@ export function RegisterForm({ onVerificationRequired }: RegisterFormProps) {
                         autoComplete="new-password"
                         placeholder="••••••••"
                         {...register("password", { required: "Senha é obrigatória" })}
-                        className="h-11 w-full rounded-lg border border-slate-800 bg-[#0d1424] px-3.5 pr-11 text-sm text-white placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10"
+                        className="h-11 w-full rounded-lg border border-input bg-card px-3.5 pr-11 text-sm text-foreground placeholder:text-muted-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10"
                         required
                     />
                     <button
@@ -146,7 +146,7 @@ export function RegisterForm({ onVerificationRequired }: RegisterFormProps) {
                         aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
                         aria-pressed={showPassword}
                         onClick={() => setShowPassword((visible) => !visible)}
-                        className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 transition hover:text-white"
+                        className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground transition hover:text-foreground"
                     >
                         {showPassword ? <EyeOff aria-hidden="true" size={18} /> : <Eye aria-hidden="true" size={18} />}
                     </button>
@@ -159,15 +159,15 @@ export function RegisterForm({ onVerificationRequired }: RegisterFormProps) {
             </div>
 
             <div className="space-y-2">
-                <label htmlFor="register-confirm-password" className="text-sm font-medium text-slate-300">Confirmar senha</label>
+                <label htmlFor="register-confirm-password" className="text-sm font-medium text-foreground">Confirmar senha</label>
                 <div className="relative">
-                    <input id="register-confirm-password" type={showConfirmPassword ? "text" : "password"} autoComplete="new-password" placeholder="Repita sua senha" {...register("confirmPassword")} className="h-11 w-full rounded-lg border border-slate-800 bg-[#0d1424] px-3.5 pr-11 text-sm text-white placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10" required />
+                    <input id="register-confirm-password" type={showConfirmPassword ? "text" : "password"} autoComplete="new-password" placeholder="Repita sua senha" {...register("confirmPassword")} className="h-11 w-full rounded-lg border border-input bg-card px-3.5 pr-11 text-sm text-foreground placeholder:text-muted-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10" required />
                     <button
                         type="button"
                         aria-label={showConfirmPassword ? "Ocultar senha de confirmação" : "Mostrar senha de confirmação"}
                         aria-pressed={showConfirmPassword}
                         onClick={() => setShowConfirmPassword((visible) => !visible)}
-                        className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 transition hover:text-white"
+                        className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground transition hover:text-foreground"
                     >
                         {showConfirmPassword ? <EyeOff aria-hidden="true" size={18} /> : <Eye aria-hidden="true" size={18} />}
                     </button>
@@ -178,7 +178,7 @@ export function RegisterForm({ onVerificationRequired }: RegisterFormProps) {
             <button
                 type="submit"
                 disabled={formState.isSubmitting}
-                className="h-11 w-full rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+                className="h-11 w-full rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm shadow-primary/20 transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
             >
                 Criar conta
             </button>

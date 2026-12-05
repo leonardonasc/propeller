@@ -9,6 +9,8 @@ import {
   RotateCcw,
   Search,
   Trash2,
+  LayoutGrid,
+  List,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -30,6 +32,7 @@ type SortMode =
   | "name-desc"
   | "most-tasks";
 type ProjectListView = "active" | "archived" | "all";
+const PROJECT_LAYOUT_STORAGE_KEY = "propeller-project-layout";
 
 const sortOptions: { value: SortMode; label: string }[] = [
   { value: "updated", label: "Atividade recente" },
@@ -68,6 +71,15 @@ export function ProjectList({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null);
   const [bulkPending, setBulkPending] = useState(false);
+  const [layout, setLayout] = useState<"list" | "grid">("list");
+  useEffect(() => {
+    const storedLayout = window.localStorage.getItem(PROJECT_LAYOUT_STORAGE_KEY);
+    if (storedLayout === "list" || storedLayout === "grid") setLayout(storedLayout);
+  }, []);
+  function changeLayout(nextLayout: "list" | "grid") {
+    setLayout(nextLayout);
+    window.localStorage.setItem(PROJECT_LAYOUT_STORAGE_KEY, nextLayout);
+  }
   const pageSize = 6;
   const archived = view === "archived";
   const allProjects = view === "all";
@@ -233,7 +245,7 @@ export function ProjectList({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
         <label className="relative block w-full min-w-0 sm:w-[calc((100%_-_0.75rem)/2)] xl:w-[calc((100%_-_1.5rem)/3)]">
           <Search
             size={17}
@@ -249,7 +261,7 @@ export function ProjectList({
             }}
             placeholder="Buscar projetos por nome ou descrição..."
             aria-label="Buscar projetos"
-            className="h-10 w-full rounded-lg border border-input bg-card pl-10 pr-3.5 text-sm text-card-foreground shadow-sm outline-none transition placeholder:text-muted-foreground focus:border-primary focus:ring-4 focus:ring-primary/10"
+            className="h-9 w-full rounded-md border border-input bg-transparent pl-9 pr-3 text-sm text-card-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary"
           />
         </label>
 
@@ -261,7 +273,7 @@ export function ProjectList({
             aria-expanded={sortMenuOpen}
             aria-controls="project-sort-options"
             title="Organizar projetos"
-            className="inline-flex size-10 items-center justify-center rounded-lg border border-input bg-card text-muted-foreground shadow-sm transition hover:border-primary/50 hover:text-foreground"
+            className="inline-flex size-9 items-center justify-center rounded-md text-muted-foreground transition hover:bg-secondary hover:text-foreground"
           >
             <ListFilter size={17} aria-hidden="true" />
           </button>}
@@ -270,7 +282,7 @@ export function ProjectList({
               id="project-sort-options"
               role="group"
               aria-label="Organizar projetos"
-              className="absolute left-0 top-12 z-30 w-56 rounded-xl border border-border bg-card p-2 shadow-xl"
+              className="absolute left-0 top-10 z-30 w-56 rounded-lg border border-border bg-popover p-1.5 shadow-xl"
             >
               <p className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">
                 Organizar por
@@ -296,6 +308,11 @@ export function ProjectList({
         </div>
 
         {toolbarStart}
+
+        <div className="ml-auto flex items-center rounded-md bg-secondary/70 p-0.5" role="group" aria-label="Visualização de projetos">
+          <button type="button" onClick={() => changeLayout("list")} aria-label="Visualização em lista" aria-pressed={layout === "list"} className={`grid size-8 place-items-center rounded ${layout === "list" ? "bg-card text-foreground" : "text-muted-foreground hover:text-foreground"}`}><List size={16}/></button>
+          <button type="button" onClick={() => changeLayout("grid")} aria-label="Visualização em grade" aria-pressed={layout === "grid"} className={`grid size-8 place-items-center rounded ${layout === "grid" ? "bg-card text-foreground" : "text-muted-foreground hover:text-foreground"}`}><LayoutGrid size={16}/></button>
+        </div>
 
         <button
           type="button"
@@ -361,7 +378,7 @@ export function ProjectList({
       </div>
 
       {filteredProjects.length ? (
-        <section aria-label="Projetos filtrados" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <section aria-label="Projetos filtrados" className={layout === "list" ? "divide-y divide-border border-y border-border" : "grid gap-3 sm:grid-cols-2 xl:grid-cols-3"}>
           {visibleProjects.map((project) => {
             return (
               <ProjectCard
@@ -372,6 +389,7 @@ export function ProjectList({
                 accessRole={project.accessRole}
                 isPinned={project.isPinned}
                 archived={Boolean(project.archivedAt)}
+                layout={layout}
                 selection={
                   selectionMode && project.accessRole === "owner"
                     ? {

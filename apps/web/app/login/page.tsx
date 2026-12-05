@@ -36,10 +36,10 @@ export default function AuthPage() {
 
   if (isLoading || (session && !showForgotPassword)) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#080d1a]">
+      <main className="flex min-h-screen items-center justify-center bg-background">
         <AppToaster />
-        <div className="flex items-center gap-2 text-sm text-slate-400">
-          <div className="size-4 animate-spin rounded-full border-2 border-slate-700 border-t-blue-500" />
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <div className="size-4 animate-spin rounded-full border-2 border-border border-t-primary" />
           Carregando...
         </div>
       </main>
@@ -47,26 +47,26 @@ export default function AuthPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#080d1a] px-4 py-10">
+    <main className="flex min-h-screen items-center justify-center bg-background px-4 py-10">
       <AppToaster />
       <div className="w-full max-w-md">
         {/* Logo */}
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 grid size-10 place-items-center rounded-xl bg-blue-600 text-sm font-extrabold text-white shadow-lg shadow-blue-600/20">
+          <div className="mx-auto mb-4 grid size-10 place-items-center rounded-lg bg-primary text-sm font-extrabold text-primary-foreground shadow-lg shadow-primary/20">
             P
           </div>
 
-          <h1 className="text-lg font-semibold tracking-tight text-white">
+          <h1 className="text-lg font-semibold tracking-tight text-foreground">
             Propeller
           </h1>
 
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1 text-sm text-muted-foreground">
             Organize seu trabalho em um só lugar.
           </p>
         </div>
 
         {/* Card */}
-        <div className="rounded-2xl border border-slate-800 bg-[#0d1424] p-6 shadow-2xl shadow-black/20 sm:p-8">
+        <div className="rounded-lg border border-border bg-card p-6 shadow-2xl shadow-black/20 sm:p-8">
           {verificationEmail ? (
             <EmailVerificationForm
               email={verificationEmail}
@@ -92,15 +92,15 @@ export default function AuthPage() {
             />
           ) : (
             <>
-              <div className="mb-7 grid grid-cols-2 rounded-lg bg-[#080d1a] p-1">
+              <div className="mb-7 grid grid-cols-2 rounded-md bg-background p-1">
                 <button
                   type="button"
                   onClick={() => setActiveForm("login")}
                   className={[
-                    "rounded-md px-3 py-2 text-sm font-medium transition",
+                    "rounded-sm px-3 py-2 text-sm font-medium transition",
                     activeForm === "login"
-                      ? "bg-[#172238] text-white shadow-sm"
-                      : "text-slate-400 hover:text-slate-300",
+                      ? "bg-secondary text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
                   ].join(" ")}
                 >
                   Entrar
@@ -110,10 +110,10 @@ export default function AuthPage() {
                   type="button"
                   onClick={() => setActiveForm("register")}
                   className={[
-                    "rounded-md px-3 py-2 text-sm font-medium transition",
+                    "rounded-sm px-3 py-2 text-sm font-medium transition",
                     activeForm === "register"
-                      ? "bg-[#172238] text-white shadow-sm"
-                      : "text-slate-400 hover:text-slate-300",
+                      ? "bg-secondary text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
                   ].join(" ")}
                 >
                   Criar conta
@@ -129,10 +129,10 @@ export default function AuthPage() {
                 <RegisterForm onVerificationRequired={setVerificationEmail} />
               )}
               <div className="relative my-5 text-center">
-                <span className="relative z-10 bg-[#0d1424] px-3 text-xs text-slate-500">
+                <span className="relative z-10 bg-card px-3 text-xs text-muted-foreground">
                   ou
                 </span>
-                <span className="absolute inset-x-0 top-1/2 h-px bg-slate-800" />
+                <span className="absolute inset-x-0 top-1/2 h-px bg-border" />
               </div>
               <GoogleOAuthButton />
             </>
@@ -140,7 +140,7 @@ export default function AuthPage() {
         </div>
 
         {/* Footer */}
-        <p className="mt-6 text-center text-xs text-slate-400">
+        <p className="mt-6 text-center text-xs text-muted-foreground">
           Ao continuar, você concorda com os termos de uso do Propeller.
         </p>
       </div>

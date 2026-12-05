@@ -66,12 +66,12 @@ export function EmailVerificationForm({
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-2xl font-semibold tracking-tight text-white">
+        <h2 className="text-2xl font-semibold tracking-tight text-foreground">
           Confirme seu email
         </h2>
-        <p className="mt-2 text-sm text-slate-400">
+        <p className="mt-2 text-sm text-muted-foreground">
           Digite o código enviado para{" "}
-          <span className="text-slate-200">{email}</span>.
+          <span className="text-foreground">{email}</span>.
         </p>
       </div>
 
@@ -79,7 +79,7 @@ export function EmailVerificationForm({
         <div className="space-y-2">
           <label
             htmlFor="email-verification-code"
-            className="text-sm font-medium text-slate-300"
+            className="text-sm font-medium text-foreground"
           >
             Código de confirmação
           </label>
@@ -94,7 +94,7 @@ export function EmailVerificationForm({
             onChange={(event) =>
               setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))
             }
-            className="h-11 w-full rounded-lg border border-slate-800 bg-[#0d1424] px-3.5 text-center text-lg tracking-[0.5em] text-white placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10"
+            className="h-11 w-full rounded-lg border border-input bg-card px-3.5 text-center text-lg tracking-[0.5em] text-foreground placeholder:text-muted-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10"
             required
           />
         </div>
@@ -102,7 +102,7 @@ export function EmailVerificationForm({
         <button
           type="submit"
           disabled={isVerifying || otp.length !== 6}
-          className="h-11 w-full rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+          className="h-11 w-full rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm shadow-primary/20 transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isVerifying ? "Confirmando..." : "Confirmar email"}
         </button>
@@ -112,7 +112,7 @@ export function EmailVerificationForm({
         <button
           type="button"
           onClick={onBack}
-          className="text-slate-400 transition hover:text-white"
+          className="text-muted-foreground transition hover:text-foreground"
         >
           Voltar
         </button>
@@ -120,7 +120,7 @@ export function EmailVerificationForm({
           type="button"
           onClick={handleResend}
           disabled={isResending}
-          className="font-medium text-blue-400 transition hover:text-blue-300 disabled:opacity-60"
+          className="font-medium text-primary transition hover:text-primary/80 disabled:opacity-60"
         >
           {isResending ? "Reenviando..." : "Reenviar código"}
         </button>

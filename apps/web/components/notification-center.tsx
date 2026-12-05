@@ -1,7 +1,7 @@
 "use client";
 
 import { Bell, CheckCheck, LoaderCircle, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
@@ -28,6 +28,23 @@ export function NotificationCenter() {
   const [clearing, setClearing] = useState(false);
   const [invitation, setInvitation] = useState<ProjectInvitation | null>(null);
   const [responding, setResponding] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) setOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutsidePointer);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsidePointer);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [open]);
 
   useEffect(() => {
     let active = true;
@@ -120,7 +137,7 @@ export function NotificationCenter() {
 
   return (
     <>
-      <div className="relative">
+      <div ref={rootRef} className="relative">
         <button
           type="button"
           aria-label={`Notificações${unreadCount ? `, ${unreadCount} não lidas` : ""}`}

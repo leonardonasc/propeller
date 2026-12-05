@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { ChevronLeft, ChevronRight, FolderKanban } from "lucide-react";
 import Link from "next/link";
@@ -24,8 +24,8 @@ export function RecentProjects({ projects }: { projects: RecentProject[] }) {
   }, [pageCount]);
 
   return (
-    <article className="overflow-hidden rounded-2xl border border-border bg-card">
-      <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">
+    <article className="min-w-0 rounded-lg border border-border px-4 py-4">
+      <div className="flex items-center justify-between gap-4 border-b border-border pb-3">
         <div>
           <h2 className="font-semibold">Seus projetos</h2>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -43,7 +43,7 @@ export function RecentProjects({ projects }: { projects: RecentProject[] }) {
                 onClick={() => setPage((current) => Math.max(0, current - 1))}
                 disabled={page === 0}
                 aria-label="Projetos anteriores"
-                className="grid size-9 place-items-center rounded-lg border border-border text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+                className="grid size-8 place-items-center rounded-md text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <ChevronLeft size={17} aria-hidden="true" />
               </button>
@@ -52,7 +52,7 @@ export function RecentProjects({ projects }: { projects: RecentProject[] }) {
                 onClick={() => setPage((current) => Math.min(pageCount - 1, current + 1))}
                 disabled={page >= pageCount - 1}
                 aria-label="Mais projetos"
-                className="grid size-9 place-items-center rounded-lg border border-border text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+                className="grid size-8 place-items-center rounded-md text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <ChevronRight size={17} aria-hidden="true" />
               </button>
@@ -70,7 +70,7 @@ export function RecentProjects({ projects }: { projects: RecentProject[] }) {
             <li key={project.id}>
               <Link
                 href={`/projects/${project.id}`}
-                className="block px-5 py-4 transition hover:bg-secondary/50 sm:px-6"
+                className="block px-3 py-3 transition hover:bg-secondary/50"
               >
                 <div className="flex items-center justify-between gap-4">
                   <div className="min-w-0">

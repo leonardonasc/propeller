@@ -4,7 +4,7 @@ import PropellerIcon from "../components/propeller-icon";
 
 export default function NotFound() {
     return (
-        <main className="flex min-h-screen items-center justify-center bg-[#080d1a] px-6 text-white">
+        <main className="flex min-h-screen items-center justify-center bg-background px-6 text-foreground">
             <div className="w-full max-w-md text-center">
                 <div className="mx-auto mb-6 flex h-12 w-12 items-center justify-center rounded-full bg-blue-600">
                     <PropellerIcon />
@@ -18,7 +18,7 @@ export default function NotFound() {
                     Página não encontrada
                 </h1>
 
-                <p className="mx-auto mt-4 max-w-sm text-sm leading-6 text-slate-400">
+                <p className="mx-auto mt-4 max-w-sm text-sm leading-6 text-muted-foreground">
                     A página que você está procurando não existe ou foi movida para outro
                     lugar.
                 </p>
