@@ -142,6 +142,7 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
     const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
     const [editingText, setEditingText] = useState("")
     const [isDeleting, setIsDeleting] = useState(false)
+    const [confirmTaskDelete, setConfirmTaskDelete] = useState(false)
     const [commentToDelete, setCommentToDelete] = useState<TaskComment | null>(null)
     const [isDeletingComment, setIsDeletingComment] = useState(false)
     const [isLabelPickerOpen, setIsLabelPickerOpen] = useState(false)
@@ -286,6 +287,19 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
         }
         if (!editingField) taskVersion.current = task.updatedAt.toISOString();
     }, [open, task, isTitleEditing, isEditingDescription, hasDescriptionDraft, updatingAssigneeId]);
+
+    useEffect(() => {
+        if (!open) return;
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            if (confirmTaskDelete) setConfirmTaskDelete(false);
+            else if (commentToDelete) setCommentToDelete(null);
+            else requestClose();
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [open, confirmTaskDelete, commentToDelete, isEditing, isTitleEditing, task, form.title, form.description, form.status, form.priority, form.dueDate, initialColumnId, columns, requestClose]);
 
     if (!open) return null
     const timelineEntries: TimelineEntry[] = [
@@ -539,7 +553,8 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
     }
     async function handleDelete() {
         if (!onDelete || !task) return;
-        setIsDeleting(true); await onDelete(); setIsDeleting(false);
+        setIsDeleting(true);
+        try { await onDelete(); } finally { setIsDeleting(false); setConfirmTaskDelete(false); }
     }
 
     async function toggleTaskLabel(label: ProjectLabel) {
@@ -669,7 +684,7 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
     async function finishTitleEditing() {
         if (!task) return;
         const title = form.title.trim();
-        if (!title || title.length > 50) {
+        if (!title || title.length > 500) {
             setForm((current) => ({ ...current, title: task.title }));
             setIsTitleEditing(false);
             return;
@@ -679,11 +694,28 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
         setIsTitleEditing(false);
     }
 
-    return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+    function requestClose() {
+        const titleChanged = isEditing
+            ? isTitleEditing && Boolean(task && form.title.trim() !== task.title)
+            : Boolean(
+                form.title.trim() ||
+                form.description.trim() ||
+                form.status !== (initialColumnId || columns[0]?.id || "todo") ||
+                form.priority !== initialForm.priority ||
+                form.dueDate,
+            );
+        if (titleChanged && !window.confirm("Há alterações não salvas. Deseja descartá-las?")) return;
+        onClose();
+    }
+
+    return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) requestClose() }}>
         <div role="dialog" aria-modal="true" aria-labelledby="task-modal-title" className="flex max-h-[min(88dvh,820px)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl">
             <header className="flex shrink-0 items-center justify-between border-b border-border px-5 py-3 sm:px-7">
                 <span className="rounded-md bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground">{isEditing ? "Tarefa" : "Nova tarefa"}</span>
-                <button type="button" onClick={onClose} aria-label="Fechar modal" className="rounded-lg p-2 text-muted-foreground transition hover:bg-secondary hover:text-foreground"><X size={18}/></button>
+                <div className="flex items-center gap-1">
+                    {isEditing && onDelete && <button type="button" onClick={() => setConfirmTaskDelete(true)} aria-label="Excluir tarefa" title="Excluir tarefa" className="rounded-lg p-2 text-muted-foreground transition hover:bg-danger/10 hover:text-danger"><Trash2 size={17}/></button>}
+                    <button type="button" onClick={requestClose} aria-label="Fechar modal" className="rounded-lg p-2 text-muted-foreground transition hover:bg-secondary hover:text-foreground"><X size={18}/></button>
+                </div>
             </header>
             <div className="grid min-h-0 flex-1 md:grid-cols-[1.2fr_0.88fr]">
                 <form onSubmit={handleSubmit} className="flex min-h-0 flex-col overflow-y-auto p-5 sm:p-7">
@@ -698,11 +730,11 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                     <div className="space-y-2">
                         <label htmlFor="task-title" className="text-sm font-medium">Título</label>
                         {task && !isTitleEditing ? (
-                            <button id="task-title" type="button" onClick={() => setIsTitleEditing(true)} disabled={Boolean(taskConflict)} className="block w-full rounded-lg border border-transparent px-3.5 py-3 text-left text-base font-semibold transition hover:border-border hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed">
+                            <button id="task-title" type="button" onClick={() => setIsTitleEditing(true)} disabled={Boolean(taskConflict)} className="block w-full break-words rounded-lg border border-transparent px-3.5 py-3 text-left text-base font-semibold [overflow-wrap:anywhere] transition hover:border-border hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed">
                                 <span className="sr-only">Editar título: </span>{task.title}
                             </button>
                         ) : (
-                            <input id="task-title" autoFocus={Boolean(task)} required maxLength={50} value={form.title} onChange={(e) => setForm((v) => ({...v,title:e.target.value}))} onBlur={() => { if (cancelTitleEdit.current) { cancelTitleEdit.current = false; return; } if (task && isTitleEditing) void finishTitleEditing(); }} onKeyDown={(event) => {
+                            <input id="task-title" autoFocus={Boolean(task)} required maxLength={500} value={form.title} onChange={(e) => setForm((v) => ({...v,title:e.target.value}))} onBlur={() => { if (cancelTitleEdit.current) { cancelTitleEdit.current = false; return; } if (task && isTitleEditing) void finishTitleEditing(); }} onKeyDown={(event) => {
                                 if (task && event.key === "Enter") { event.preventDefault(); void finishTitleEditing(); }
                                 if (task && event.key === "Escape") { event.preventDefault(); cancelTitleEdit.current = true; setForm((current) => ({ ...current, title: task.title })); setIsTitleEditing(false); }
                             }} placeholder="Ex.: Criar página de login" className="w-full rounded-lg border border-input bg-background px-3.5 py-3 text-base font-medium outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"/>
@@ -817,10 +849,7 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                         <label className="space-y-2 text-sm font-medium">Prioridade<select id="task-priority" value={form.priority} onChange={(e) => { const priority = e.target.value as TaskFormData["priority"]; setForm((v) => ({...v,priority})); autosaveField("priority", priority); }} className="select-control block w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"><option value="low">Baixa</option><option value="medium">Média</option><option value="high">Alta</option></select></label>
                         <div className="space-y-2 text-sm font-medium sm:col-span-2"><label htmlFor="task-due-date">Data de entrega</label><div className="flex items-center gap-3"><DatePicker id="task-due-date" selected={form.dueDate} onChange={(date: Date | null) => { setForm((v) => ({...v,dueDate:date})); autosaveField("dueDate", date); }} dateFormat="dd/MM/yyyy" placeholderText="Selecione uma data" className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm font-normal"/><button type="button" onClick={() => { setForm((v) => ({...v,dueDate:null})); autosaveField("dueDate", null); }} className="text-sm text-muted-foreground hover:text-primary">Limpar</button></div></div>
                     </div>
-                    <footer className="mt-auto flex flex-col-reverse justify-between gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:mt-7">
-                        {isEditing && onDelete ? <button type="button" onClick={handleDelete} disabled={isDeleting} className="inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-danger hover:bg-danger/10 disabled:opacity-50">{isDeleting ? <LoaderCircle size={16} className="animate-spin"/> : <Trash2 size={16}/>}Excluir tarefa</button> : <span/>}
-                        <div className="flex justify-end gap-2"><button type="button" onClick={onClose} className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary">Cancelar</button><button type="submit" disabled={!form.title.trim() || updatingLabelId !== null} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 disabled:opacity-50">{isEditing ? "Fechar" : "Criar tarefa"}</button></div>
-                    </footer>
+                    {!isEditing && <div className="mt-7 flex justify-end border-t border-border pt-5"><button type="submit" disabled={!form.title.trim() || updatingLabelId !== null} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition hover:brightness-110 disabled:opacity-50">Criar tarefa</button></div>}
                 </form>
                 <aside className="flex min-h-[260px] min-w-0 flex-col border-t border-border bg-background/40 md:min-h-0 md:border-l md:border-t-0">
                     <div className="flex items-center gap-2 border-b border-border px-5 py-4 text-sm font-semibold"><MessageSquare size={17}/>Comentários e atividade</div>
@@ -891,6 +920,7 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                 </aside>
             </div>
         </div>
+        {confirmTaskDelete && <div className="fixed inset-0 z-[60] grid place-items-center bg-black/70 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !isDeleting) setConfirmTaskDelete(false); }}><section role="alertdialog" aria-modal="true" aria-labelledby="delete-task-title" className="w-full max-w-sm rounded-xl border border-border bg-card p-5 text-card-foreground shadow-2xl"><h2 id="delete-task-title" className="font-semibold">Excluir tarefa?</h2><p className="mt-2 text-sm text-muted-foreground">“{task?.title}” será excluída permanentemente.</p><div className="mt-5 flex justify-end gap-2"><button type="button" disabled={isDeleting} onClick={() => setConfirmTaskDelete(false)} className="rounded-lg border border-border px-3 py-2 text-sm hover:bg-secondary disabled:opacity-50">Cancelar</button><button type="button" disabled={isDeleting} onClick={() => void handleDelete()} className="inline-flex items-center gap-2 rounded-lg bg-danger px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{isDeleting && <LoaderCircle size={15} className="animate-spin"/>}Excluir tarefa</button></div></section></div>}
         {commentToDelete && <div className="fixed inset-0 z-[60] grid place-items-center bg-black/70 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !isDeletingComment) setCommentToDelete(null); }}><section role="alertdialog" aria-modal="true" aria-labelledby="delete-comment-title" aria-describedby="delete-comment-description" className="w-full max-w-sm rounded-xl border border-border bg-card p-5 text-card-foreground shadow-2xl"><div className="flex items-start gap-3"><div className="grid size-9 shrink-0 place-items-center rounded-lg bg-danger/10 text-danger"><Trash2 size={17}/></div><div><h2 id="delete-comment-title" className="font-semibold">Excluir comentário?</h2><p id="delete-comment-description" className="mt-1 text-sm text-muted-foreground">Esta ação não pode ser desfeita.</p><p className="mt-3 line-clamp-3 whitespace-pre-wrap rounded-md bg-background/60 px-3 py-2 text-sm">{commentToDelete.content}</p></div></div><div className="mt-5 flex justify-end gap-2"><button type="button" disabled={isDeletingComment} onClick={() => setCommentToDelete(null)} className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-secondary disabled:opacity-50">Cancelar</button><button type="button" disabled={isDeletingComment} onClick={() => void removeComment(commentToDelete.id)} className="inline-flex items-center gap-2 rounded-lg bg-danger px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{isDeletingComment && <LoaderCircle size={15} className="animate-spin"/>}Excluir comentário</button></div></section></div>}
     </div>
 }

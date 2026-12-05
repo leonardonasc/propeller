@@ -806,16 +806,16 @@ function TaskColumn({
             ref={setNodeRef}
             style={{
                 transform: transform
-                    ? `translate3d(${transform.x}px, ${transform.y}px, 0) scaleX(${transform.scaleX}) scaleY(${transform.scaleY})`
+                    ? `translate3d(${transform.x}px, ${transform.y}px, 0) scaleX(${transform.scaleX}) rotate(${isDragging ? "-2deg" : "0deg"}) scaleY(${transform.scaleY})`
                     : undefined,
                 transition,
             }}
             id={`column-panel-${column.id}`}
             role="region"
             aria-label={`Coluna ${column.name}`}
-            className={`flex h-fit max-h-full w-[min(88vw,22rem)] max-w-full shrink-0 min-h-0 min-w-0 flex-col rounded-xl border p-3 transition-colors md:w-[22rem] ${isOver
-                ? "border-primary/70 bg-primary/10"
-                : "border-border bg-card"
+            className={`flex h-fit max-h-full w-[min(88vw,17.5rem)] max-w-full shrink-0 min-h-0 min-w-0 flex-col rounded-lg border p-2.5 transition-colors md:w-[17.5rem] ${isOver
+                ? "border-primary/60 bg-primary/5"
+                : "border-border bg-[var(--column-surface)]"
                 } ${isDragging ? "relative z-10 opacity-0" : ""} md:flex`}
         >
             {children(dragHandle, handleHeaderPointerDown, setActivatorNodeRef)}
@@ -995,8 +995,13 @@ export default function ProjectWorkspace({
         };
     }, [isArchiveMenuOpen]);
     const tasks = taskQuery.data ?? [];
+    const taskOrderRevision = useRef(0);
+    const taskReordering = useRef(false);
+    const taskMutationInFlight = useRef(false);
     useEffect(() => subscribeToProject(project.id, (message) => {
+        const receivedRevision = taskOrderRevision.current;
         void getProject(project.id).then((updatedProject) => {
+            if (taskReordering.current || taskMutationInFlight.current || receivedRevision !== taskOrderRevision.current) return;
             const updatedTasks = updatedProject.tasks ?? [];
             setCurrentProject(updatedProject);
             queryClient.setQueryData(taskQueryKey(project.id), updatedTasks);
@@ -1038,6 +1043,20 @@ export default function ProjectWorkspace({
     const [isMembersModalOpen, setIsMembersModalOpen] = useState(false);
     const [selectedProject, setSelectedProject] = useState<Project | null>(null);
     const [selectedTask, setSelectedTask] = useState<Task | null>(null);
+    const deepLinkTaskRef = useRef<string | null>(null);
+    useEffect(() => {
+        const taskId = new URLSearchParams(window.location.search).get("task");
+        if (!taskId) {
+            deepLinkTaskRef.current = null;
+            return;
+        }
+        const task = tasks.find((item) => item.id === taskId);
+        if (!task || deepLinkTaskRef.current === taskId) return;
+        deepLinkTaskRef.current = taskId;
+        setSelectedTask(task);
+        setSelectedProject(null);
+        setActiveModal("task");
+    }, [tasks]);
     const [quickCreateColumnId, setQuickCreateColumnId] = useState<string | null>(null);
     const [quickCreateTitle, setQuickCreateTitle] = useState("");
     const [isQuickCreating, setIsQuickCreating] = useState(false);
@@ -1106,7 +1125,7 @@ export default function ProjectWorkspace({
         }
 
         for (const columnTasks of Object.values(grouped)) {
-            columnTasks.sort((a, b) => a.position - b.position);
+            columnTasks.sort((a, b) => a.position - b.position || a.createdAt.getTime() - b.createdAt.getTime());
         }
 
         return grouped;
@@ -1152,22 +1171,22 @@ export default function ProjectWorkspace({
 
     async function changeTaskStatus(task: Task, completed: boolean) {
         const previousTasks = tasks;
+        taskMutationInFlight.current = true;
         setTasks((items) =>
             items.map((item) => item.id === task.id ? { ...item, completedAt: completed ? new Date() : null } : item),
         );
 
         try {
             const updatedTask = await updateTask(project.id, task.id, { completedAt: completed ? new Date() : null });
-            setTasks((items) => items.map((item) => item.id === updatedTask.id ? updatedTask : item));
-            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
-            toast.success(completed ? "Tarefa concluída." : "Tarefa reaberta.");
+            setTasks((items) => items.map((item) => item.id === updatedTask.id ? { ...updatedTask, position: item.position } : item));
+            if (!completed) toast.success("Tarefa reaberta.");
         } catch {
             setTasks(previousTasks);
-            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
             toast.error("Não foi possível atualizar o status da tarefa.");
+        } finally {
+            taskMutationInFlight.current = false;
         }
     }
-
     function startQuickCreate(columnId: string) {
         setQuickCreateColumnId(columnId);
         setQuickCreateTitle("");
@@ -1176,7 +1195,7 @@ export default function ProjectWorkspace({
     async function submitQuickCreate() {
         const title = quickCreateTitle.trim();
         const status = quickCreateColumnId;
-        if (!title || title.length > 50 || !status || isQuickCreating) return;
+        if (!title || title.length > 500 || !status || isQuickCreating) return;
         setIsQuickCreating(true);
         try {
             const created = await createTask(project.id, { title, status, priority: "low", projectId: project.id, dueDate: null });
@@ -1655,6 +1674,8 @@ export default function ProjectWorkspace({
             getColumnIdFromDndId(String(over.id)) ?? overTask?.status;
 
         const previousTasks = tasks;
+        const reorderRevision = ++taskOrderRevision.current;
+        taskReordering.current = true;
         const previousById = new Map(previousTasks.map((task) => [task.id, task]));
 
         // Ordena as tarefas de origem e destino pela posição atual.
@@ -1739,18 +1760,15 @@ export default function ProjectWorkspace({
                 );
             });
 
-            await Promise.all(
-                changedTasks.map((task) =>
-                    updateTask(project.id, task.id, {
-                        status: task.status,
-                        position: task.position,
-                    }),
-                ),
-            );
-            void queryClient.invalidateQueries({
-                queryKey: taskQueryKey(project.id),
-            });
+            await Promise.all(changedTasks.map((task) => updateTask(project.id, task.id, {
+                status: task.status,
+                position: task.position,
+            })));
+            if (taskOrderRevision.current === reorderRevision) taskOrderRevision.current += 1;
+            taskReordering.current = false;
         } catch {
+            if (taskOrderRevision.current === reorderRevision) taskOrderRevision.current += 1;
+            taskReordering.current = false;
             setTasks(previousTasks);
             void queryClient.invalidateQueries({
                 queryKey: taskQueryKey(project.id),
@@ -1911,7 +1929,7 @@ export default function ProjectWorkspace({
     }
 
     return (
-        <div className="flex min-h-0 flex-col gap-3 text-foreground md:h-[calc(100dvh-3.25rem)]">
+        <div className="flex min-h-0 flex-col gap-3 text-foreground md:h-[calc(100dvh-7rem)] md:overflow-hidden">
             <header className="flex min-h-10 shrink-0 items-center justify-between gap-1 border-b border-border/80 pb-2">
                 <div className="flex min-w-0 items-center gap-1.5">
                     <Link
@@ -1965,7 +1983,6 @@ export default function ProjectWorkspace({
                         aria-label="Filtrar tarefas atribuídas a mim"
                         aria-pressed={assignedToMeOnly}
                         title={assignedToMeOnly ? "Mostrar todas as tarefas" : "Atribuídas a mim"}
-                        disabled={!currentUserId}
                         className={`grid size-10 shrink-0 place-items-center rounded-lg border bg-card transition hover:border-primary/50 hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${assignedToMeOnly ? "border-primary/50 text-primary" : "border-border text-muted-foreground"}`}
                     >
                         <UserRoundCheck size={16} aria-hidden="true" />
@@ -2103,7 +2120,7 @@ export default function ProjectWorkspace({
                             strategy={horizontalListSortingStrategy}
                         >
                         <div className={taskView === "board"
-                            ? "flex h-[min(68dvh,42rem)] min-h-[22rem] min-w-0 flex-1 items-start gap-4 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-3 md:min-h-0 md:gap-5"
+                            ? "flex h-[min(72dvh,48rem)] min-h-[22rem] min-w-0 flex-1 items-start gap-3 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-3 md:min-h-0 md:gap-3"
                             : "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pb-3"}>
                             {(taskView === "board" ? visibleColumns : []).map((column) => {
                                 const Icon = column.icon;
@@ -2278,7 +2295,7 @@ export default function ProjectWorkspace({
                                 <div className="mt-2 shrink-0">
                                     {quickCreateColumnId === column.id ? (
                                         <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); void submitQuickCreate(); }}>
-                                            <input autoFocus aria-label="Título da nova tarefa" maxLength={50} value={quickCreateTitle} onChange={(event) => setQuickCreateTitle(event.target.value)} placeholder="Digite o título da tarefa" className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus:border-primary" onKeyDown={(event) => { if (event.key === "Escape") { setQuickCreateColumnId(null); setQuickCreateTitle(""); } }} />
+                                            <input autoFocus aria-label="Título da nova tarefa" maxLength={500} value={quickCreateTitle} onChange={(event) => setQuickCreateTitle(event.target.value)} placeholder="Digite o título da tarefa" className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus:border-primary" onKeyDown={(event) => { if (event.key === "Escape") { setQuickCreateColumnId(null); setQuickCreateTitle(""); } }} />
                                             <div className="flex justify-end gap-2">
                                                 <button type="button" onClick={() => { setQuickCreateColumnId(null); setQuickCreateTitle(""); }} className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-secondary">Cancelar</button>
                                                 <button type="submit" disabled={!quickCreateTitle.trim() || isQuickCreating} className="rounded-md bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground disabled:opacity-50">Adicionar</button>
@@ -2359,13 +2376,13 @@ export default function ProjectWorkspace({
                             })}
                             disabled={freeColumnLimitReached}
                             title={freeColumnLimitReached ? "O plano Free permite uma coluna personalizada por projeto" : undefined}
-                            className="flex h-full w-[min(88vw,22rem)] max-w-full shrink-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-card/40 px-5 text-center text-sm text-muted-foreground transition hover:border-primary/60 hover:bg-primary/5 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 md:w-[22rem]"
+                            className="flex h-fit max-h-full w-[min(88vw,17.5rem)] shrink-0 items-center gap-2 self-start rounded-lg border border-border bg-secondary/70 px-3 py-3 text-sm font-medium text-foreground transition hover:border-primary/50 hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-50 md:w-[17.5rem]"
                         >
-                            <span className="grid size-10 place-items-center rounded-full border border-current/20">
+                            <span className="grid size-5 place-items-center">
                                 <Plus size={18} />
                             </span>
-                            <span className="font-semibold">Nova coluna</span>
-                            <span className="max-w-48 text-xs">
+                            <span className="font-medium">Nova coluna</span>
+                            <span className="hidden max-w-48 text-xs">
                                 {freeColumnLimitReached
                                     ? "Limite do plano Free atingido"
                                     : "Adicione uma etapa ao seu fluxo"}

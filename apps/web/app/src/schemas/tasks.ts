@@ -12,7 +12,7 @@ export function createTaskSchemaForPlan(plan: TaskPlan) {
 
     return z.object({
         title: z.string().min(1, { message: 'O título da tarefa é obrigatório' })
-            .max(50, { message: 'O título da tarefa deve ter no máximo 50 caracteres' }),
+            .max(500, { message: 'O título da tarefa deve ter no máximo 500 caracteres' }),
         description: z.string()
             .max(descriptionLimit, {
                 message: `A descrição da tarefa deve ter no máximo ${descriptionLimit} caracteres`,

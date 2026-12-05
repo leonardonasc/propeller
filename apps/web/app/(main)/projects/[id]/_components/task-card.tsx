@@ -15,9 +15,10 @@ interface TaskCardProps {
     isOverlay?: boolean
     disableDrag?: boolean
     compact?: boolean
+    preview?: boolean
 }
 
-export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive, onRestore, isOverlay = false, disableDrag = false, compact = false }: TaskCardProps) {
+export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive, onRestore, isOverlay = false, disableDrag = false, compact = false, preview = false }: TaskCardProps) {
     const {
         attributes,
         listeners,
@@ -25,7 +26,7 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
         transform,
         transition,
         isDragging,
-    } = useSortable({ id: task.id, disabled: isOverlay || disableDrag })
+    } = useSortable({ id: task.id, disabled: isOverlay || disableDrag || preview })
 
     return (
         <article
@@ -39,14 +40,15 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
                     : transition ?? "transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1)",
                 willChange: !isOverlay && isDragging ? "transform" : undefined,
             }}
-            {...attributes}
-            {...listeners}
-            tabIndex={isOverlay ? -1 : 0}
+            {...(!preview ? attributes : {})}
+            {...(!preview ? listeners : {})}
+            tabIndex={isOverlay || preview ? -1 : 0}
             onClick={() => {
-                if (isOverlay) return;
+                if (isOverlay || preview) return;
                 onEdit(task);
             }}
             onKeyDown={(event) => {
+                if (preview) return;
                 if (!isOverlay && event.target === event.currentTarget && event.key === "Enter") {
                     event.preventDefault();
                     onEdit(task);
@@ -54,11 +56,17 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
                 }
                 listeners?.onKeyDown?.(event);
             }}
-            className={`group rounded-xl border border-border bg-background ${compact ? "p-2.5" : "p-4"} text-foreground shadow-sm transition hover:border-primary/40 hover:shadow-md ${isDragging && !isOverlay ? "z-10 opacity-0" : ""
-                } ${isOverlay ? "w-full cursor-grabbing shadow-2xl shadow-black/30" : "cursor-pointer hover:bg-card"
+            className={`group rounded-md border border-border bg-card ${compact ? "p-2.5" : "p-3"} text-foreground transition ${preview ? "" : "hover:border-border hover:bg-[var(--popover)]"} ${isDragging && !isOverlay ? "z-10 opacity-0" : ""
+                } ${isOverlay ? "w-full cursor-grabbing shadow-2xl shadow-black/30" : preview ? "cursor-default" : "cursor-pointer hover:bg-card"
                 }`}
         >
             <div className="flex items-start justify-between gap-3">
+                {onComplete && !task.completedAt && !isOverlay && (
+                    <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onComplete(task); }} aria-label={`Concluir tarefa ${task.title}`} title="Concluir tarefa" className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-muted-foreground transition hover:bg-success/10 hover:text-success"><Circle size={16} strokeWidth={1.6} /></button>
+                )}
+                {onReopen && task.completedAt && !isOverlay && (
+                    <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onReopen(task); }} aria-label={`Reabrir tarefa ${task.title}`} title="Reabrir tarefa" className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full bg-success/10 text-success transition hover:bg-success/20"><CircleCheck size={16} /></button>
+                )}
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                     {task.labels.length > 0 && (
                         <div className="mb-1 flex flex-wrap items-center gap-1.5">
@@ -72,43 +80,13 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
                             )}
                         </div>
                     )}
-                    <h3 className="min-w-0 text-sm leading-5 font-medium text-foreground">
+                    <h3 className="min-w-0 break-words text-sm leading-5 font-medium text-foreground [overflow-wrap:anywhere]">
                         {task.title}
                     </h3>
                 </div>
 
 
                 <div className="flex shrink-0 items-center gap-1">
-                    {onComplete && !task.completedAt && !isOverlay && (
-                        <button
-                            type="button"
-                            onPointerDown={(event) => event.stopPropagation()}
-                            onClick={(event) => {
-                                event.stopPropagation();
-                                onComplete(task);
-                            }}
-                            aria-label={`Concluir tarefa ${task.title}`}
-                            title="Concluir tarefa"
-                            className="rounded p-1 text-muted-foreground transition hover:bg-success/10 hover:text-success"
-                        >
-                            <CircleCheck size={17} />
-                        </button>
-                    )}
-                    {onReopen && task.completedAt && !isOverlay && (
-                        <button
-                            type="button"
-                            onPointerDown={(event) => event.stopPropagation()}
-                            onClick={(event) => {
-                                event.stopPropagation();
-                                onReopen(task);
-                            }}
-                            aria-label={`Reabrir tarefa ${task.title}`}
-                            title="Reabrir tarefa"
-                            className="rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
-                        >
-                        <Circle size={17} />
-                        </button>
-                    )}
                     {onArchive && !isOverlay && (
                         <button
                             type="button"
@@ -142,12 +120,11 @@ export default function TaskCard({ task, onEdit, onComplete, onReopen, onArchive
                 </div>
             </div>
 
-            {task.description?.trim() && (
+            {/* {task.description?.trim() && (
                 <p className={`${compact ? "mt-1 line-clamp-1" : "mt-2 line-clamp-3"} whitespace-pre-line text-xs leading-5 text-muted-foreground`}>
                     {task.description}
                 </p>
-            )}
-
+            )} */}
 
             {task.dueDate && (
                 <div
