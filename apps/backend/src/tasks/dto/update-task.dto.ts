@@ -11,10 +11,11 @@ import {
 import { CreateTaskDto } from './create-task.dto.js';
 
 export class UpdateTaskDto extends PartialType(CreateTaskDto) {
-  @ApiPropertyOptional({ example: 'Revisar o checkout' })
+  @ApiPropertyOptional({ example: 'Revisar o checkout', maxLength: 500 })
   @IsOptional()
   @IsString()
   @IsNotEmpty()
+  @MaxLength(500)
   title?: string;
 
   @ApiPropertyOptional({
@@ -62,13 +63,17 @@ export class UpdateTaskDto extends PartialType(CreateTaskDto) {
   @ApiPropertyOptional({
     type: String,
     format: 'date-time',
-    description: 'Versão esperada da tarefa para detectar alterações concorrentes.',
+    description:
+      'Versão esperada da tarefa para detectar alterações concorrentes.',
   })
   @IsOptional()
   @IsDateString()
   expectedUpdatedAt?: string;
 
-  @ApiPropertyOptional({ type: [String], description: 'IDs dos responsáveis pela tarefa.' })
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'IDs dos responsáveis pela tarefa.',
+  })
   @IsOptional()
   @IsArray()
   @IsString({ each: true })

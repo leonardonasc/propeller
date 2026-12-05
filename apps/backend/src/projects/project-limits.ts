@@ -7,7 +7,6 @@ export function canCreateProject(plan: string, activeProjectCount: number) {
 
 export function canCreateCustomColumn(plan: string, customColumnCount: number) {
   return (
-    plan === 'premium' ||
-    customColumnCount < FREE_CUSTOM_COLUMNS_PER_PROJECT
+    plan === 'premium' || customColumnCount < FREE_CUSTOM_COLUMNS_PER_PROJECT
   );
 }

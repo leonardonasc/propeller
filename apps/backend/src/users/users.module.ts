@@ -4,8 +4,8 @@ import { DatabaseModule } from '../database/database.module.js';
 import { UsersService } from './users.service.js';
 
 @Module({
-    imports: [DatabaseModule],
-    controllers: [UsersController],
-    providers: [UsersService],
-}) 
+  imports: [DatabaseModule],
+  controllers: [UsersController],
+  providers: [UsersService],
+})
 export class UsersModule {}

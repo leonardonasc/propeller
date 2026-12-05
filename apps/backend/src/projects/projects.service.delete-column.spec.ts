@@ -1,7 +1,4 @@
-import {
-  ConflictException,
-  NotFoundException,
-} from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import * as schema from '../database/schema/index.js';
@@ -64,9 +61,7 @@ describe('ProjectsService.deleteColumn', () => {
 
     const columns = await service.deleteColumn('owner', 'project', 'custom');
 
-    expect(columns).toEqual([
-      { ...projectColumns[0], position: 0 },
-    ]);
+    expect(columns).toEqual([{ ...projectColumns[0], position: 0 }]);
     expect(savedColumns()).toEqual(columns);
   });
 

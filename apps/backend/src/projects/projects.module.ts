@@ -8,4 +8,4 @@ import { DatabaseModule } from '../database/database.module.js';
   controllers: [ProjectsController],
   providers: [ProjectsService],
 })
-export class ProjectsModule { }
+export class ProjectsModule {}

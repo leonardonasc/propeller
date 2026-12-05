@@ -1,12 +1,12 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common'
-import { NodePgDatabase } from 'drizzle-orm/node-postgres'
-import { eq } from 'drizzle-orm'
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { eq } from 'drizzle-orm';
 
-import { DATABASE_CONNECTION } from '../database/database-connection.js'
-import * as schema from '../database/schema/index.js'
+import { DATABASE_CONNECTION } from '../database/database-connection.js';
+import * as schema from '../database/schema/index.js';
 
-import { CreateRoadmapDto } from './dto/create-roadmap.dto.js'
-import { UpdateRoadmapDto } from './dto/update-roadmap.dto.js'
+import { CreateRoadmapDto } from './dto/create-roadmap.dto.js';
+import { UpdateRoadmapDto } from './dto/update-roadmap.dto.js';
 
 @Injectable()
 export class RoadmapService {
@@ -18,20 +18,20 @@ export class RoadmapService {
   async findAll() {
     return this.db.query.roadmap.findMany({
       orderBy: (roadmap, { asc }) => [asc(roadmap.position)],
-    })
+    });
   }
 
   async findOne(id: string) {
     const [item] = await this.db
       .select()
       .from(schema.roadmap)
-      .where(eq(schema.roadmap.id, id))
+      .where(eq(schema.roadmap.id, id));
 
     if (!item) {
-      throw new NotFoundException('Item da roadmap não encontrado')
+      throw new NotFoundException('Item da roadmap não encontrado');
     }
 
-    return item
+    return item;
   }
 
   async create(dto: CreateRoadmapDto) {
@@ -45,9 +45,9 @@ export class RoadmapService {
         category: dto.category,
         position: dto.position ?? 0,
       })
-      .returning()
+      .returning();
 
-    return item
+    return item;
   }
 
   async update(id: string, dto: UpdateRoadmapDto) {
@@ -58,25 +58,25 @@ export class RoadmapService {
         updatedAt: new Date(),
       })
       .where(eq(schema.roadmap.id, id))
-      .returning()
+      .returning();
 
     if (!item) {
-      throw new NotFoundException('Item da roadmap não encontrado')
+      throw new NotFoundException('Item da roadmap não encontrado');
     }
 
-    return item
+    return item;
   }
 
   async remove(id: string) {
     const [item] = await this.db
       .delete(schema.roadmap)
       .where(eq(schema.roadmap.id, id))
-      .returning()
+      .returning();
 
     if (!item) {
-      throw new NotFoundException('Item da roadmap não encontrado')
+      throw new NotFoundException('Item da roadmap não encontrado');
     }
 
-    return item
+    return item;
   }
 }

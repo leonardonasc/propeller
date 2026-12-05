@@ -41,12 +41,15 @@ import { canCreateCustomColumn, canCreateProject } from './project-limits.js';
 @Injectable()
 export class ProjectsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ProjectsService.name);
-  private readonly deletionTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly deletionTimers = new Map<
+    string,
+    ReturnType<typeof setTimeout>
+  >();
 
   constructor(
     @Inject(DATABASE_CONNECTION)
     private readonly db: NodePgDatabase<typeof schema>,
-  ) { }
+  ) {}
 
   async onModuleInit() {
     const pendingDeletions = await this.db
@@ -60,7 +63,11 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
 
     for (const project of pendingDeletions) {
       if (project.deletedAt) {
-        this.schedulePermanentDelete(project.id, project.userId, project.deletedAt);
+        this.schedulePermanentDelete(
+          project.id,
+          project.userId,
+          project.deletedAt,
+        );
       }
     }
   }
@@ -76,7 +83,9 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
     const projects = await this.db.query.projects.findMany({
       where: and(
         isNull(schema.projects.deletedAt),
-        archived ? isNotNull(schema.projects.archivedAt) : isNull(schema.projects.archivedAt),
+        archived
+          ? isNotNull(schema.projects.archivedAt)
+          : isNull(schema.projects.archivedAt),
         or(
           eq(schema.projects.userId, userId),
           inArray(
@@ -89,7 +98,7 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
         ),
       ),
       orderBy: (projects, { desc }) => [desc(projects.updatedAt)],
-      with: { 
+      with: {
         tasks: true,
         user: { columns: { plan: true } },
       },
@@ -97,7 +106,8 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
 
     return projects.map(({ user: owner, ...project }) => ({
       ...project,
-      accessRole: project.userId === userId ? 'owner' as const : 'member' as const,
+      accessRole:
+        project.userId === userId ? ('owner' as const) : ('member' as const),
       ownerPlan: owner.plan,
     }));
   }
@@ -159,7 +169,8 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
     return {
       ...projectData,
       tasks,
-      accessRole: project.userId === userId ? 'owner' as const : 'member' as const,
+      accessRole:
+        project.userId === userId ? ('owner' as const) : ('member' as const),
       ownerPlan: owner.plan,
     };
   }
@@ -215,10 +226,7 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
         joinedAt: schema.projectMembers.createdAt,
       })
       .from(schema.projectMembers)
-      .innerJoin(
-        schema.user,
-        eq(schema.projectMembers.userId, schema.user.id),
-      )
+      .innerJoin(schema.user, eq(schema.projectMembers.userId, schema.user.id))
       .where(eq(schema.projectMembers.projectId, projectId))
       .orderBy(asc(schema.user.name));
     const invitations = await this.db
@@ -278,9 +286,7 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
         );
       }
       if (invitee.id === userId) {
-        throw new BadRequestException(
-          'Você já é proprietário deste projeto.',
-        );
+        throw new BadRequestException('Você já é proprietário deste projeto.');
       }
 
       const [member] = await tx
@@ -294,9 +300,7 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
         )
         .for('update');
       if (member) {
-        throw new ConflictException(
-          'Este usuário já é membro do projeto.',
-        );
+        throw new ConflictException('Este usuário já é membro do projeto.');
       }
 
       const [pendingInvitation] = await tx
@@ -516,20 +520,29 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
           ),
         );
 
-      await tx.delete(schema.taskAssignees).where(
-        and(
-          eq(schema.taskAssignees.userId, memberId),
-          inArray(
-            schema.taskAssignees.taskId,
-            tx.select({ id: schema.tasks.id }).from(schema.tasks).where(eq(schema.tasks.projectId, projectId)),
+      await tx
+        .delete(schema.taskAssignees)
+        .where(
+          and(
+            eq(schema.taskAssignees.userId, memberId),
+            inArray(
+              schema.taskAssignees.taskId,
+              tx
+                .select({ id: schema.tasks.id })
+                .from(schema.tasks)
+                .where(eq(schema.tasks.projectId, projectId)),
+            ),
           ),
-        ),
-      );
+        );
 
       const revokedAt = new Date();
       const revokedInvitations = await tx
         .update(schema.projectInvitations)
-        .set({ status: 'revoked', respondedAt: revokedAt, updatedAt: revokedAt })
+        .set({
+          status: 'revoked',
+          respondedAt: revokedAt,
+          updatedAt: revokedAt,
+        })
         .where(
           and(
             eq(schema.projectInvitations.projectId, projectId),
@@ -737,8 +750,7 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
       ) =>
         activeOptions.find(
           (option) => option.kind === kind && option.id === preferredId,
-        ) ??
-        activeOptions.find((option) => option.kind === kind);
+        ) ?? activeOptions.find((option) => option.kind === kind);
       const columns = schema.DEFAULT_PROJECT_COLUMNS.map((column) => {
         const iconOption = resolveDefaultOption('icon', column.iconOptionId);
         const colorOption = resolveDefaultOption('color', column.colorOptionId);
@@ -776,12 +788,16 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
 
   async reorder(userId: string, ids: string[], archived: boolean) {
     if (ids.length === 0) {
-      throw new BadRequestException('A lista de projetos não pode ficar vazia.');
+      throw new BadRequestException(
+        'A lista de projetos não pode ficar vazia.',
+      );
     }
 
     const requestedIds = new Set(ids);
     if (requestedIds.size !== ids.length) {
-      throw new BadRequestException('A lista de projetos contém IDs duplicados.');
+      throw new BadRequestException(
+        'A lista de projetos contém IDs duplicados.',
+      );
     }
 
     await this.db.transaction(async (tx) => {
@@ -794,14 +810,18 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
       const projectFilter = and(
         eq(schema.projects.userId, userId),
         isNull(schema.projects.deletedAt),
-        archived ? isNotNull(schema.projects.archivedAt) : isNull(schema.projects.archivedAt),
+        archived
+          ? isNotNull(schema.projects.archivedAt)
+          : isNull(schema.projects.archivedAt),
       );
       const existingProjects = await tx
         .select({ id: schema.projects.id })
         .from(schema.projects)
         .where(projectFilter)
         .for('update');
-      const existingIds = new Set(existingProjects.map((project) => project.id));
+      const existingIds = new Set(
+        existingProjects.map((project) => project.id),
+      );
 
       if (
         ids.length !== existingIds.size ||
@@ -812,7 +832,9 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
         );
       }
 
-      const positions = ids.map((id, position) => sql`WHEN ${id} THEN ${position}`);
+      const positions = ids.map(
+        (id, position) => sql`WHEN ${id} THEN ${position}`,
+      );
       await tx
         .update(schema.projects)
         .set({
@@ -824,11 +846,7 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
     return { success: true };
   }
 
-  async update(
-    userId: string,
-    id: string,
-    dto: UpdateProjectDto,
-  ) {
+  async update(userId: string, id: string, dto: UpdateProjectDto) {
     if (dto.archivedAt === null) {
       return this.db.transaction(async (tx) => {
         const [account] = await tx
@@ -911,7 +929,12 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
       .update(schema.projects)
       .set({
         ...dto,
-        archivedAt: dto.archivedAt === null ? null : dto.archivedAt ? new Date(dto.archivedAt) : undefined,
+        archivedAt:
+          dto.archivedAt === null
+            ? null
+            : dto.archivedAt
+              ? new Date(dto.archivedAt)
+              : undefined,
         updatedAt: new Date(),
       })
       .where(
@@ -1274,19 +1297,30 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
     return this.softDeleteMany(userId, ids, archived);
   }
 
-  async restoreMany(userId: string, entries: { id: string; deletedAt: string }[]) {
+  async restoreMany(
+    userId: string,
+    entries: { id: string; deletedAt: string }[],
+  ) {
     if (entries.length === 0) {
-      throw new BadRequestException('Selecione ao menos um projeto para restaurar.');
+      throw new BadRequestException(
+        'Selecione ao menos um projeto para restaurar.',
+      );
     }
     const ids = entries.map((entry) => entry.id);
     if (new Set(ids).size !== ids.length) {
-      throw new BadRequestException('A lista de projetos contém IDs duplicados.');
+      throw new BadRequestException(
+        'A lista de projetos contém IDs duplicados.',
+      );
     }
     const expectedDeletionTimes = new Map(
       entries.map((entry) => [entry.id, new Date(entry.deletedAt).getTime()]),
     );
-    if ([...expectedDeletionTimes.values()].some((time) => !Number.isFinite(time))) {
-      throw new BadRequestException('O prazo de restauração informado é inválido.');
+    if (
+      [...expectedDeletionTimes.values()].some((time) => !Number.isFinite(time))
+    ) {
+      throw new BadRequestException(
+        'O prazo de restauração informado é inválido.',
+      );
     }
 
     await this.db.transaction(async (tx) => {
@@ -1327,10 +1361,14 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
           );
         })
       ) {
-        throw new BadRequestException('O prazo para restaurar um ou mais projetos expirou.');
+        throw new BadRequestException(
+          'O prazo para restaurar um ou mais projetos expirou.',
+        );
       }
 
-      const activeRestorations = projects.filter((project) => !project.archivedAt);
+      const activeRestorations = projects.filter(
+        (project) => !project.archivedAt,
+      );
       if (activeRestorations.length > 0) {
         const [{ value: activeCount }] = await tx
           .select({ value: count() })
@@ -1381,10 +1419,14 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('Selecione ao menos um projeto.');
     }
     if (sourceArchived !== undefined && sourceArchived === archived) {
-      throw new BadRequestException('A ação de arquivamento não é válida para a lista selecionada.');
+      throw new BadRequestException(
+        'A ação de arquivamento não é válida para a lista selecionada.',
+      );
     }
     if (new Set(ids).size !== ids.length) {
-      throw new BadRequestException('A lista de projetos contém IDs duplicados.');
+      throw new BadRequestException(
+        'A lista de projetos contém IDs duplicados.',
+      );
     }
 
     await this.db.transaction(async (tx) => {
@@ -1396,7 +1438,10 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
       if (!account) throw new NotFoundException('Conta não encontrada.');
 
       const projects = await tx
-        .select({ id: schema.projects.id, archivedAt: schema.projects.archivedAt })
+        .select({
+          id: schema.projects.id,
+          archivedAt: schema.projects.archivedAt,
+        })
         .from(schema.projects)
         .where(
           and(
@@ -1407,13 +1452,19 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
         )
         .for('update');
       if (projects.length !== ids.length) {
-        throw new BadRequestException('Um ou mais projetos não pertencem a esta lista.');
+        throw new BadRequestException(
+          'Um ou mais projetos não pertencem a esta lista.',
+        );
       }
       if (
         sourceArchived !== undefined &&
-        projects.some((project) => sourceArchived !== (project.archivedAt !== null))
+        projects.some(
+          (project) => sourceArchived !== (project.archivedAt !== null),
+        )
       ) {
-        throw new BadRequestException('Um ou mais projetos não correspondem à aba selecionada.');
+        throw new BadRequestException(
+          'Um ou mais projetos não correspondem à aba selecionada.',
+        );
       }
 
       const updates: {
@@ -1450,7 +1501,9 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
             ),
           );
         const firstPosition = (lastProject?.position ?? -1) + 1;
-        ids.forEach((id, index) => updates.push({ id, position: firstPosition + index }));
+        ids.forEach((id, index) =>
+          updates.push({ id, position: firstPosition + index }),
+        );
       }
 
       const updateValues = archived
@@ -1459,7 +1512,9 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
             archivedAt: null,
             updatedAt: new Date(),
             position: sql<number>`CASE ${schema.projects.id} ${sql.join(
-              updates.map(({ id, position }) => sql`WHEN ${id} THEN ${position}`),
+              updates.map(
+                ({ id, position }) => sql`WHEN ${id} THEN ${position}`,
+              ),
               sql` `,
             )} END`,
           };
@@ -1484,10 +1539,14 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
     sourceArchived?: boolean,
   ) {
     if (ids.length === 0) {
-      throw new BadRequestException('Selecione ao menos um projeto para excluir.');
+      throw new BadRequestException(
+        'Selecione ao menos um projeto para excluir.',
+      );
     }
     if (new Set(ids).size !== ids.length) {
-      throw new BadRequestException('A lista de projetos contém IDs duplicados.');
+      throw new BadRequestException(
+        'A lista de projetos contém IDs duplicados.',
+      );
     }
 
     const deletedProjects = await this.db.transaction(async (tx) => {
@@ -1506,13 +1565,19 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
         )
         .for('update');
       if (projects.length !== ids.length) {
-        throw new NotFoundException('Um ou mais projetos não foram encontrados.');
+        throw new NotFoundException(
+          'Um ou mais projetos não foram encontrados.',
+        );
       }
       if (
         sourceArchived !== undefined &&
-        projects.some((project) => sourceArchived !== (project.archivedAt !== null))
+        projects.some(
+          (project) => sourceArchived !== (project.archivedAt !== null),
+        )
       ) {
-        throw new BadRequestException('Um ou mais projetos não correspondem à aba selecionada.');
+        throw new BadRequestException(
+          'Um ou mais projetos não correspondem à aba selecionada.',
+        );
       }
 
       const deletedAt = new Date();

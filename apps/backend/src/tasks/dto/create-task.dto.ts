@@ -12,9 +12,11 @@ export class CreateTaskDto {
   @ApiProperty({
     description: 'Título da tarefa',
     example: 'Implementar autenticação',
+    maxLength: 500,
   })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(500)
   title: string;
 
   @ApiPropertyOptional({

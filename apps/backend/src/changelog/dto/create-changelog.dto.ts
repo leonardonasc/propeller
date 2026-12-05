@@ -9,7 +9,10 @@ export class CreateChangelogDto {
   @MaxLength(120)
   title: string;
 
-  @ApiProperty({ example: 'Agora você pode adaptar as etapas do projeto.', maxLength: 10000 })
+  @ApiProperty({
+    example: 'Agora você pode adaptar as etapas do projeto.',
+    maxLength: 10000,
+  })
   @IsString()
   @IsNotEmpty()
   @Matches(/\S/)

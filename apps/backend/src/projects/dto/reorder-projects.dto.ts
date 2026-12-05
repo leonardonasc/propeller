@@ -1,5 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { ArrayNotEmpty, ArrayUnique, IsArray, IsBoolean, IsString } from 'class-validator';
+import {
+  ArrayNotEmpty,
+  ArrayUnique,
+  IsArray,
+  IsBoolean,
+  IsString,
+} from 'class-validator';
 
 export class ReorderProjectsDto {
   @ApiProperty({ type: [String], example: ['project-id-1', 'project-id-2'] })

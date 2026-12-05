@@ -32,7 +32,13 @@ import {
   BulkProjectIdsDto,
   RestoreProjectsDto,
 } from './dto/bulk-projects.dto.js';
-import { ApiCookieAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiCookieAuth,
+  ApiOperation,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 
 @ApiTags('Projects')
 @ApiCookieAuth('session-cookie')
@@ -43,19 +49,31 @@ export class ProjectsController {
   @Post()
   @ApiOperation({ summary: 'Criar projeto para a conta atual' })
   @ApiResponse({ status: 201, description: 'Projeto criado.' })
-  @ApiResponse({ status: 403, description: 'O plano Free permite até 2 projetos ativos.' })
-  create(
-    @Session() session: UserSession,
-    @Body() dto: CreateProjectDto,
-  ) {
+  @ApiResponse({
+    status: 403,
+    description: 'O plano Free permite até 2 projetos ativos.',
+  })
+  create(@Session() session: UserSession, @Body() dto: CreateProjectDto) {
     return this.projectsService.create(session.user.id, dto);
   }
 
   @Get()
   @ApiOperation({ summary: 'Listar projetos da conta atual' })
-  @ApiResponse({ status: 200, description: 'Projetos com suas tarefas; use archived=true para projetos arquivados.' })
-  @ApiQuery({ name: 'archived', required: false, type: Boolean, description: 'Quando true, retorna apenas projetos arquivados.' })
-  findAll(@Session() session: UserSession, @Query('archived') archived?: string) {
+  @ApiResponse({
+    status: 200,
+    description:
+      'Projetos com suas tarefas; use archived=true para projetos arquivados.',
+  })
+  @ApiQuery({
+    name: 'archived',
+    required: false,
+    type: Boolean,
+    description: 'Quando true, retorna apenas projetos arquivados.',
+  })
+  findAll(
+    @Session() session: UserSession,
+    @Query('archived') archived?: string,
+  ) {
     return this.projectsService.findAll(session.user.id, archived === 'true');
   }
 
@@ -76,20 +94,23 @@ export class ProjectsController {
 
   @Get('invitations/:invitationId')
   @ApiOperation({ summary: 'Obter os dados de um convite recebido' })
-  @ApiResponse({ status: 404, description: 'Convite não encontrado para esta conta.' })
+  @ApiResponse({
+    status: 404,
+    description: 'Convite não encontrado para esta conta.',
+  })
   findInvitation(
     @Session() session: UserSession,
     @Param('invitationId') invitationId: string,
   ) {
-    return this.projectsService.findInvitation(
-      session.user.id,
-      invitationId,
-    );
+    return this.projectsService.findInvitation(session.user.id, invitationId);
   }
 
   @Post('invitations/:invitationId/respond')
   @ApiOperation({ summary: 'Aceitar ou recusar um convite de projeto' })
-  @ApiResponse({ status: 409, description: 'O convite já foi respondido ou não está mais disponível.' })
+  @ApiResponse({
+    status: 409,
+    description: 'O convite já foi respondido ou não está mais disponível.',
+  })
   respondInvitation(
     @Session() session: UserSession,
     @Param('invitationId') invitationId: string,
@@ -105,15 +126,14 @@ export class ProjectsController {
   @Get(':id')
   @ApiOperation({ summary: 'Obter projeto e tarefas por ID' })
   @ApiResponse({ status: 404, description: 'Projeto não encontrado.' })
-  findOne(
-    @Session() session: UserSession,
-    @Param('id') id: string,
-  ) {
+  findOne(@Session() session: UserSession, @Param('id') id: string) {
     return this.projectsService.findOne(session.user.id, id);
   }
 
   @Get(':id/members')
-  @ApiOperation({ summary: 'Listar proprietário, membros e convites pendentes do projeto' })
+  @ApiOperation({
+    summary: 'Listar proprietário, membros e convites pendentes do projeto',
+  })
   listMembers(@Session() session: UserSession, @Param('id') id: string) {
     return this.projectsService.listMembers(session.user.id, id);
   }
@@ -121,7 +141,10 @@ export class ProjectsController {
   @Post(':id/invitations')
   @ApiOperation({ summary: 'Convidar uma conta existente para o projeto' })
   @ApiResponse({ status: 404, description: 'Conta não encontrada.' })
-  @ApiResponse({ status: 409, description: 'O usuário já é membro ou possui convite pendente.' })
+  @ApiResponse({
+    status: 409,
+    description: 'O usuário já é membro ou possui convite pendente.',
+  })
   inviteMember(
     @Session() session: UserSession,
     @Param('id') id: string,
@@ -132,7 +155,10 @@ export class ProjectsController {
 
   @Delete(':id/members/:memberId')
   @ApiOperation({ summary: 'Remover um membro do projeto' })
-  @ApiResponse({ status: 404, description: 'Projeto ou membro não encontrado.' })
+  @ApiResponse({
+    status: 404,
+    description: 'Projeto ou membro não encontrado.',
+  })
   removeMember(
     @Session() session: UserSession,
     @Param('id') id: string,
@@ -180,10 +206,7 @@ export class ProjectsController {
 
   @Patch('order')
   @ApiOperation({ summary: 'Salvar a ordem personalizada dos projetos' })
-  reorder(
-    @Session() session: UserSession,
-    @Body() dto: ReorderProjectsDto,
-  ) {
+  reorder(@Session() session: UserSession, @Body() dto: ReorderProjectsDto) {
     return this.projectsService.reorder(session.user.id, dto.ids, dto.archived);
   }
 
@@ -202,7 +225,9 @@ export class ProjectsController {
   }
 
   @Post('restore')
-  @ApiOperation({ summary: 'Restaurar projetos excluídos dentro de 10 segundos' })
+  @ApiOperation({
+    summary: 'Restaurar projetos excluídos dentro de 10 segundos',
+  })
   restoreMany(
     @Session() session: UserSession,
     @Body() dto: RestoreProjectsDto,
@@ -211,12 +236,16 @@ export class ProjectsController {
   }
 
   @Post('bulk-delete')
-  @ApiOperation({ summary: 'Excluir vários projetos com período de restauração de 10 segundos' })
-  removeMany(
-    @Session() session: UserSession,
-    @Body() dto: BulkProjectIdsDto,
-  ) {
-    return this.projectsService.removeMany(session.user.id, dto.ids, dto.archived);
+  @ApiOperation({
+    summary:
+      'Excluir vários projetos com período de restauração de 10 segundos',
+  })
+  removeMany(@Session() session: UserSession, @Body() dto: BulkProjectIdsDto) {
+    return this.projectsService.removeMany(
+      session.user.id,
+      dto.ids,
+      dto.archived,
+    );
   }
 
   @Patch(':id')
@@ -227,16 +256,15 @@ export class ProjectsController {
     @Param('id') id: string,
     @Body() dto: UpdateProjectDto,
   ) {
-    return this.projectsService.update(
-      session.user.id,
-      id,
-      dto,
-    );
+    return this.projectsService.update(session.user.id, id, dto);
   }
 
   @Post(':id/columns')
   @ApiOperation({ summary: 'Adicionar coluna personalizada ao projeto' })
-  @ApiResponse({ status: 403, description: 'Limite de colunas do plano atingido.' })
+  @ApiResponse({
+    status: 403,
+    description: 'Limite de colunas do plano atingido.',
+  })
   createColumn(
     @Session() session: UserSession,
     @Param('id') id: string,
@@ -257,7 +285,10 @@ export class ProjectsController {
 
   @Patch(':id/columns/:columnId')
   @ApiOperation({ summary: 'Renomear coluna do projeto' })
-  @ApiResponse({ status: 404, description: 'Projeto ou coluna não encontrado.' })
+  @ApiResponse({
+    status: 404,
+    description: 'Projeto ou coluna não encontrado.',
+  })
   renameColumn(
     @Session() session: UserSession,
     @Param('id') id: string,
@@ -290,27 +321,23 @@ export class ProjectsController {
 
   @Delete(':id/columns/:columnId')
   @ApiOperation({ summary: 'Excluir coluna personalizada vazia do projeto' })
-  @ApiResponse({ status: 404, description: 'Projeto ou coluna não encontrado.' })
+  @ApiResponse({
+    status: 404,
+    description: 'Projeto ou coluna não encontrado.',
+  })
   @ApiResponse({ status: 409, description: 'A coluna ainda possui tarefas.' })
   deleteColumn(
     @Session() session: UserSession,
     @Param('id') id: string,
     @Param('columnId') columnId: string,
   ) {
-    return this.projectsService.deleteColumn(
-      session.user.id,
-      id,
-      columnId,
-    );
+    return this.projectsService.deleteColumn(session.user.id, id, columnId);
   }
 
   @Delete(':id')
   @ApiOperation({ summary: 'Excluir projeto' })
   @ApiResponse({ status: 404, description: 'Projeto não encontrado.' })
-  remove(
-    @Session() session: UserSession,
-    @Param('id') id: string,
-  ) {
+  remove(@Session() session: UserSession, @Param('id') id: string) {
     return this.projectsService.remove(session.user.id, id);
   }
 }

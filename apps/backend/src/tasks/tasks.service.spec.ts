@@ -43,8 +43,10 @@ describe('TasksService task validation and activity tracking', () => {
           where: () => ({
             for: () =>
               Promise.resolve(table === schema.tasks ? [existingTask] : []),
-            then: (resolve: (value: unknown[]) => unknown, reject: (reason: unknown) => unknown) =>
-              Promise.resolve([]).then(resolve, reject),
+            then: (
+              resolve: (value: unknown[]) => unknown,
+              reject: (reason: unknown) => unknown,
+            ) => Promise.resolve([]).then(resolve, reject),
           }),
         }),
       }),
@@ -196,19 +198,23 @@ describe('TasksService task validation and activity tracking', () => {
   it('rejects stale task versions before overwriting another member changes', async () => {
     const { service, updatedValues } = createService('free');
 
-    await expect(service.update('user', 'project', 'task', {
-      priority: 'high',
-      expectedUpdatedAt: '2025-12-31T23:59:00.000Z',
-    })).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service.update('user', 'project', 'task', {
+        priority: 'high',
+        expectedUpdatedAt: '2025-12-31T23:59:00.000Z',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
     expect(updatedValues()).toBeUndefined();
   });
 
   it('rejects task assignees who are not project members or the owner', async () => {
     const { service } = createService('free');
 
-    await expect(service.update('user', 'project', 'task', {
-      assignedUserIds: ['outside-user'],
-    })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.update('user', 'project', 'task', {
+        assignedUserIds: ['outside-user'],
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('lets a shared member create tasks using the project owner plan limit', async () => {
@@ -227,7 +233,8 @@ describe('TasksService task validation and activity tracking', () => {
   });
 
   it('records task creation inside its transaction', async () => {
-    const { service, activities, assignments, transactionCalls } = createService('free');
+    const { service, activities, assignments, transactionCalls } =
+      createService('free');
 
     await service.create('user', 'project', { title: 'Created task' });
 
@@ -268,9 +275,12 @@ describe('TasksService task validation and activity tracking', () => {
   });
 
   it('rejects bulk archiving without project access or for a missing column', async () => {
-    const { service: inaccessibleService, transactionCalls } = createService('free', {
-      project: false,
-    });
+    const { service: inaccessibleService, transactionCalls } = createService(
+      'free',
+      {
+        project: false,
+      },
+    );
     await expect(
       inaccessibleService.archiveColumnTasks('other-user', 'project', 'todo'),
     ).rejects.toBeInstanceOf(NotFoundException);

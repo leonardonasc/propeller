@@ -8,4 +8,4 @@ import { DatabaseModule } from '../database/database.module.js';
   controllers: [TasksController],
   providers: [TasksService],
 })
-export class TasksModule { }
+export class TasksModule {}
