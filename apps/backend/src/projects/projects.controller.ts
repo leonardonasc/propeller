@@ -17,6 +17,7 @@ import { CreateProjectDto } from './dto/create-project.dto.js';
 import { ProjectColumnDto } from './dto/project-column.dto.js';
 import { ArchiveProjectColumnDto } from './dto/archive-project-column.dto.js';
 import { ReorderProjectColumnsDto } from './dto/reorder-project-columns.dto.js';
+import { DeleteProjectColumnDto } from './dto/delete-project-column.dto.js';
 import { UpdateProjectDto } from './dto/update-project.dto.js';
 import { ReorderProjectsDto } from './dto/reorder-projects.dto.js';
 import {
@@ -320,18 +321,30 @@ export class ProjectsController {
   }
 
   @Delete(':id/columns/:columnId')
-  @ApiOperation({ summary: 'Excluir coluna personalizada vazia do projeto' })
+  @ApiOperation({
+    summary:
+      'Mover ou arquivar tarefas antes de excluir uma coluna personalizada',
+  })
   @ApiResponse({
     status: 404,
     description: 'Projeto ou coluna não encontrado.',
   })
-  @ApiResponse({ status: 409, description: 'A coluna ainda possui tarefas.' })
+  @ApiResponse({
+    status: 409,
+    description: 'A coluna ou a quantidade de tarefas mudou.',
+  })
   deleteColumn(
     @Session() session: UserSession,
     @Param('id') id: string,
     @Param('columnId') columnId: string,
+    @Body() dto: DeleteProjectColumnDto,
   ) {
-    return this.projectsService.deleteColumn(session.user.id, id, columnId);
+    return this.projectsService.deleteColumn(
+      session.user.id,
+      id,
+      columnId,
+      dto,
+    );
   }
 
   @Delete(':id')

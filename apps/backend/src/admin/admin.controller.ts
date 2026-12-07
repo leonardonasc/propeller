@@ -15,7 +15,7 @@ import { AdminGuard } from '../auth/guards/admin.guard.js';
 import { AdminService } from './admin.service.js';
 import { UpdateAdminUserDto } from './dto/update-admin-user.dto.js';
 import { UpdateAdminUsernameDto } from './dto/update-admin-username.dto.js';
-import { UpdateProjectColumnOptionDto } from './dto/update-project-column-option.dto.js';
+import { UpdateProjectColumnColorDto } from './dto/update-project-column-color.dto.js';
 import {
   ApiCookieAuth,
   ApiOperation,
@@ -88,23 +88,13 @@ export class AdminController {
     return this.adminService.updateUsername(id, dto?.username);
   }
 
-  @Get('project-column-options')
-  @ApiOperation({
-    summary: 'Listar opções globais de ícones e cores das colunas',
-  })
-  listProjectColumnOptions() {
-    return this.adminService.listProjectColumnOptions();
-  }
-
-  @Patch('project-column-options/:id')
-  @ApiOperation({
-    summary: 'Ativar ou desativar uma opção predefinida das colunas',
-  })
-  updateProjectColumnOption(
+  @Patch('project-column-colors/:id')
+  @ApiOperation({ summary: 'Ativar ou desativar uma cor das colunas' })
+  updateProjectColumnColor(
     @Param('id') id: string,
-    @Body() dto: UpdateProjectColumnOptionDto | undefined,
+    @Body() dto: UpdateProjectColumnColorDto | undefined,
   ) {
-    return this.adminService.updateProjectColumnOption(id, dto?.enabled);
+    return this.adminService.updateProjectColumnColor(id, dto?.enabled);
   }
 
   @Delete('users/:id/avatar')

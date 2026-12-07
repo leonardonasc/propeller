@@ -216,6 +216,7 @@ export async function setTaskArchived(
     projectId: string,
     taskId: string,
     archived: boolean,
+    targetColumnId?: string,
 ): Promise<Task> {
     const response = await fetch(
         `${API_BASE_PATH}/projects/${projectId}/tasks/${taskId}/archive`,
@@ -223,7 +224,7 @@ export async function setTaskArchived(
             method: "PATCH",
             credentials: "include",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ archived }),
+            body: JSON.stringify({ archived, ...(targetColumnId ? { targetColumnId } : {}) }),
         },
     );
     if (!response.ok) {

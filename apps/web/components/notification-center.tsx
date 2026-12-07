@@ -4,6 +4,7 @@ import { Bell, CheckCheck, LoaderCircle, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { useQueryClient } from "@tanstack/react-query";
 
 import {
   getProjectInvitation,
@@ -11,19 +12,13 @@ import {
 } from "../app/src/services/project-members";
 import type { ProjectInvitation } from "../app/src/schemas/project-members";
 import { API_BASE_PATH } from "../app/src/services/api";
+import { notificationQueryKey, useNotifications, type Notification } from "./notification-query";
 
-type Notification = {
-  id: string;
-  title: string;
-  message: string;
-  invitationId: string | null;
-  createdAt: string;
-  readAt: string | null;
-};
-
-export function NotificationCenter() {
+export function NotificationCenter({ compact = false }: { compact?: boolean }) {
   const router = useRouter();
-  const [items, setItems] = useState<Notification[]>([]);
+  const queryClient = useQueryClient();
+  const notificationsQuery = useNotifications();
+  const items = notificationsQuery.data ?? [];
   const [open, setOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [invitation, setInvitation] = useState<ProjectInvitation | null>(null);
@@ -46,15 +41,6 @@ export function NotificationCenter() {
     };
   }, [open]);
 
-  useEffect(() => {
-    let active = true;
-    fetch(`${API_BASE_PATH}/notifications`, { credentials: "include", cache: "no-store" })
-      .then((response) => response.ok ? response.json() as Promise<Notification[]> : [])
-      .then((result) => { if (active) setItems(result); })
-      .catch(() => undefined);
-    return () => { active = false; };
-  }, []);
-
   async function markRead(item: Notification) {
     if (item.readAt) return;
     try {
@@ -64,7 +50,7 @@ export function NotificationCenter() {
       });
       if (!response.ok) throw new Error();
       const readAt = new Date().toISOString();
-      setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, readAt } : entry));
+      queryClient.setQueryData<Notification[]>(notificationQueryKey, (current = []) => current.map((entry) => entry.id === item.id ? { ...entry, readAt } : entry));
     } catch {
       toast.error("Não foi possível atualizar a notificação.");
     }
@@ -92,7 +78,7 @@ export function NotificationCenter() {
       setInvitation((current) => current
         ? { ...current, status: updated.status, respondedAt: updated.respondedAt }
         : current);
-      setItems((current) => current.map((item) => item.invitationId === invitation.id
+      queryClient.setQueryData<Notification[]>(notificationQueryKey, (current = []) => current.map((item) => item.invitationId === invitation.id
         ? { ...item, readAt: updated.respondedAt?.toISOString() ?? new Date().toISOString() }
         : item));
       toast.success(response === "accepted" ? "Convite aceito." : "Convite recusado.");
@@ -117,7 +103,7 @@ export function NotificationCenter() {
         cache: "no-store",
       });
       if (!listResponse.ok) throw new Error();
-      setItems(await listResponse.json() as Notification[]);
+      queryClient.setQueryData<Notification[]>(notificationQueryKey, await listResponse.json());
       toast.success("Notificações limpas. Convites pendentes foram mantidos.");
     } catch {
       toast.error("Não foi possível limpar as notificações.");
@@ -143,9 +129,10 @@ export function NotificationCenter() {
           aria-label={`Notificações${unreadCount ? `, ${unreadCount} não lidas` : ""}`}
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
-          className="relative grid size-10 place-items-center rounded-xl border border-border bg-card text-muted-foreground shadow-sm transition hover:border-primary/40 hover:text-foreground"
+          className={compact ? "relative grid min-w-12 place-items-center gap-0.5 rounded-md px-2 py-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground" : "relative grid size-10 place-items-center rounded-xl border border-border bg-card text-muted-foreground shadow-sm transition hover:border-primary/40 hover:text-foreground"}
         >
           <Bell size={17} />
+          {compact && <span className="text-[10px] leading-3">Avisos</span>}
           {unreadCount > 0 && (
             <span className="absolute -right-1 -top-1 grid min-w-5 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold leading-5 text-primary-foreground">
               {unreadCount > 9 ? "9+" : unreadCount}
@@ -155,7 +142,9 @@ export function NotificationCenter() {
         {open && (
           <section
             aria-label="Notificações"
-            className="absolute right-0 top-12 z-[60] w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-2xl"
+            className={compact
+              ? "fixed right-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-[60] w-[min(22rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-2xl"
+              : "absolute right-0 top-12 z-[60] w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-2xl"}
           >
             <header className="flex items-center justify-between border-b border-border px-4 py-3">
               <div>

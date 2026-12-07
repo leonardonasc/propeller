@@ -8,7 +8,6 @@ import {
   projectColumnOptionsSchema,
   type ProjectColumnOption,
 } from "../../../src/schemas/project-column-options";
-import { getProjectColumnIcon } from "../../../src/utils/project-column-options";
 
 export function ProjectColumnOptionsManager() {
   const [options, setOptions] = useState<ProjectColumnOption[]>([]);
@@ -17,7 +16,7 @@ export function ProjectColumnOptionsManager() {
 
   useEffect(() => {
     let active = true;
-    fetch(`${API_BASE_PATH}/admin/project-column-options`, {
+    fetch(`${API_BASE_PATH}/projects/column-options`, {
       credentials: "include",
       cache: "no-store",
     })
@@ -46,7 +45,7 @@ export function ProjectColumnOptionsManager() {
     setSavingId(option.id);
     try {
       const response = await fetch(
-        `${API_BASE_PATH}/admin/project-column-options/${encodeURIComponent(option.id)}`,
+        `${API_BASE_PATH}/admin/project-column-colors/${encodeURIComponent(option.id)}`,
         {
           method: "PATCH",
           credentials: "include",
@@ -78,26 +77,20 @@ export function ProjectColumnOptionsManager() {
     }
   }
 
-  const icons = options.filter((option) => option.kind === "icon");
   const colors = options.filter((option) => option.kind === "color");
 
   function renderOption(option: ProjectColumnOption) {
-    const OptionIcon = option.kind === "icon" ? getProjectColumnIcon(option.value) : null;
     return (
       <li
         key={option.id}
         className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/50 p-3"
       >
         <div className="flex min-w-0 items-center gap-3">
-          {OptionIcon ? (
-            <OptionIcon size={18} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-          ) : (
-            <span
-              className="size-5 shrink-0 rounded-full border border-border"
-              style={{ backgroundColor: option.value }}
-              aria-hidden="true"
-            />
-          )}
+          <span
+            className="size-5 shrink-0 rounded-full border border-border"
+            style={{ backgroundColor: option.value }}
+            aria-hidden="true"
+          />
           <div className="min-w-0">
             <p className="truncate text-sm font-medium">{option.label}</p>
             <p className="truncate text-xs text-muted-foreground">{option.value}</p>
@@ -119,25 +112,19 @@ export function ProjectColumnOptionsManager() {
   return (
     <section className="space-y-6">
       <div>
-        <h2 className="text-lg font-semibold">Opções das colunas</h2>
+        <h2 className="text-lg font-semibold">Cores das colunas</h2>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-          Defina quais opções predefinidas de ícones e cores podem ser escolhidas nas colunas dos projetos.
-          Opções desativadas continuam preservadas nas colunas que já as utilizam.
+          Defina quais cores podem ser escolhidas nas colunas dos projetos.
+          Cores desativadas continuam preservadas nas colunas que já as utilizam.
         </p>
       </div>
       {loading ? (
         <p className="text-sm text-muted-foreground">Carregando opções…</p>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <section className="space-y-3">
-            <h3 className="text-sm font-semibold">Ícones</h3>
-            <ul className="space-y-2">{icons.map(renderOption)}</ul>
-          </section>
-          <section className="space-y-3">
-            <h3 className="text-sm font-semibold">Cores</h3>
-            <ul className="space-y-2">{colors.map(renderOption)}</ul>
-          </section>
-        </div>
+        <section className="max-w-2xl space-y-3">
+          <h3 className="text-sm font-semibold">Cores</h3>
+          <ul className="space-y-2">{colors.map(renderOption)}</ul>
+        </section>
       )}
     </section>
   );

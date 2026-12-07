@@ -1,4 +1,36 @@
-#main-app[data-theme="night"] {
+/* Application palettes live here so every surface consumes the same tokens. */
+#main-app[data-theme="light"],
+#main-app[data-theme="system"] {
+  color-scheme: light;
+  --workspace-outer: #f1f2f4;
+  --sidebar-surface: #f7f8fa;
+  --column-surface: #f4f5f7;
+  --background: #fafafb;
+  --foreground: #17181c;
+  --card: #ffffff;
+  --card-foreground: #20201e;
+  --popover: #ffffff;
+  --popover-foreground: #17181c;
+  --primary: #315eff;
+  --primary-text: #315eff;
+  --primary-foreground: #ffffff;
+  --secondary: #e9eaee;
+  --secondary-foreground: #33343a;
+  --muted: #f1f2f4;
+  --muted-foreground: #62646d;
+  --accent: #1d4ed8;
+  --accent-foreground: #ffffff;
+  --border: #e2e3e7;
+  --input: #e2e3e7;
+  --ring: #315eff;
+  --success: #27845e;
+  --warning: #b45309;
+  --danger: #b91c1c;
+}
+
+/* Midnight retains the existing blue dark palette and its stored "night" id. */
+#main-app[data-theme="night"],
+#main-app[data-theme="midnight"] {
   color-scheme: dark;
   --workspace-outer: #080d1a;
   --sidebar-surface: #0d1424;
@@ -24,4 +56,65 @@
   --success: #34d399;
   --warning: #fbbf24;
   --danger: #f87171;
+}
+
+/* The old "dark" id used a neutral graphite palette. */
+#main-app[data-theme="graphite"],
+#main-app[data-theme="dark"] {
+  color-scheme: dark;
+  --workspace-outer: #08090a;
+  --sidebar-surface: #111214;
+  --column-surface: #121315;
+  --background: #0d0e10;
+  --foreground: #ededf0;
+  --card: #18191c;
+  --card-foreground: #ededf0;
+  --popover: #1d1e22;
+  --popover-foreground: #ededf0;
+  --primary: #315eff;
+  --primary-text: #60a5fa;
+  --primary-foreground: #ffffff;
+  --secondary: #23242a;
+  --secondary-foreground: #ededf0;
+  --muted: #1d1e22;
+  --muted-foreground: #a1a1aa;
+  --accent: #27282d;
+  --accent-foreground: #60a5fa;
+  --border: #27282d;
+  --input: #27282d;
+  --ring: #315eff;
+  --success: #59b48b;
+  --warning: #facc15;
+  --danger: #d66c6c;
+}
+
+#main-app[data-theme="system"] { color-scheme: light; }
+@media (prefers-color-scheme: dark) {
+  #main-app[data-theme="system"] {
+    color-scheme: dark;
+    --workspace-outer: #08090a;
+    --sidebar-surface: #111214;
+    --column-surface: #121315;
+    --background: #0d0e10;
+    --foreground: #ededf0;
+    --card: #18191c;
+    --card-foreground: #ededf0;
+    --popover: #1d1e22;
+    --popover-foreground: #ededf0;
+    --primary: #315eff;
+    --primary-text: #60a5fa;
+    --primary-foreground: #ffffff;
+    --secondary: #23242a;
+    --secondary-foreground: #ededf0;
+    --muted: #1d1e22;
+    --muted-foreground: #a1a1aa;
+    --accent: #27282d;
+    --accent-foreground: #60a5fa;
+    --border: #27282d;
+    --input: #27282d;
+    --ring: #315eff;
+    --success: #59b48b;
+    --warning: #facc15;
+    --danger: #d66c6c;
+  }
 }

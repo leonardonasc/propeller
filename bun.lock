@@ -34,6 +34,7 @@
         "drizzle-kit": "^0.31.10",
         "drizzle-orm": "^0.45.2",
         "pg": "^8.23.0",
+        "project-column-icons": "workspace:*",
         "reflect-metadata": "^0.2.2",
         "resend": "^6.41.0",
         "rxjs": "^7.8.1",
@@ -78,6 +79,7 @@
         "motion": "^14.14.0",
         "next": "16.3.4",
         "postcss": "^8.5.28",
+        "project-column-icons": "workspace:*",
         "react": "19.2.8",
         "react-datepicker": "^9.1.0",
         "react-dom": "19.2.8",
@@ -113,6 +115,10 @@
         "eslint-plugin-turbo": "2.10.12",
         "globals": "17.12.0",
       },
+    },
+    "packages/project-column-icons": {
+      "name": "project-column-icons",
+      "version": "0.1.0",
     },
     "packages/typescript-config": {
       "name": "@repo/typescript-config",
@@ -1625,6 +1631,8 @@
     "prettier-linter-helpers": ["prettier-linter-helpers@1.0.1", "", { "dependencies": { "fast-diff": "^1.1.2" } }, "sha512-SxToR7P8Y2lWmv/kTzVLC1t/GDI2WGjMwNhLLE9qtH8Q13C+aEmuRlzDst4Up4s0Wc8sF2M+J57iB3cMLqftfg=="],
 
     "pretty-format": ["pretty-format@30.5.1", "", { "dependencies": { "@jest/react-is-18": "npm:react-is@^18.3.1", "@jest/react-is-19": "npm:react-is@^19.2.5", "@jest/schemas": "30.5.0", "ansi-styles": "^5.2.0" } }, "sha512-byhRAPguVKMQIj4kjJwJ5lAskVhfuiSdiYl/aLTWpgkGEmic2jYhJh1yE9ih8Ox44Xg9ccCT11/S6QrzSJuNrg=="],
+
+    "project-column-icons": ["project-column-icons@workspace:packages/project-column-icons"],
 
     "proxy-addr": ["proxy-addr@2.0.7", "", { "dependencies": { "forwarded": "0.2.0", "ipaddr.js": "1.9.1" } }, "sha512-llQsMLSUDUPT44jdrU/O37qlnifitDP+ZwrmmZcoSKyLKvtZxpyV0n2/bD/N4tBAAZ/gJEdZU7KMraoK1+XYAg=="],
 

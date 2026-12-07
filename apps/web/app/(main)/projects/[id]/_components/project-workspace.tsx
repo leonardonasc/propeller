@@ -5,10 +5,12 @@ import {
     useMemo,
     useRef,
     useState,
+    type PointerEvent as ReactPointerEvent,
     type PointerEventHandler,
     type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { authClient } from "../../../../../lib/auth-client";
 import Link from "next/link";
@@ -29,22 +31,26 @@ import {
 import {
     Archive,
     ArchiveRestore,
+    ArrowRight,
     CheckCheck,
     ChevronLeft,
-    Circle,
     CircleCheck,
-    Clock3,
     Filter,
+    Info,
+    Check,
+    SignalLow,
+    SignalMedium,
+    SignalHigh,
     LoaderCircle,
     MoreHorizontal,
     Plus,
     RefreshCw,
     Settings,
     Tag,
+    Trash2,
     Users,
     UserRoundCheck,
     X,
-    type LucideIcon,
 } from "lucide-react";
 import TaskCard from "./task-card";
 import TaskModal, { type TaskFormData } from "./task-model";
@@ -88,7 +94,8 @@ import {
     getProjectLabels,
     projectLabelsQueryKey,
 } from "../../../../src/services/project-labels";
-import { getProjectColumnIcon } from "../../../../src/utils/project-column-options";
+import { ProjectColumnIcon } from "../../../../src/components/project-column-icon";
+import type { ProjectColumnIconPickerModalProps } from "../../../../src/components/project-column-icon-picker-modal";
 import { NotificationCenter } from "../../../../../components/notification-center";
 import { getProjectMembers } from "../../../../src/services/project-members";
 import { subscribeToProject } from "../../../../src/realtime/project-realtime";
@@ -124,7 +131,6 @@ const projectCollisionDetection = (args: Parameters<typeof closestCorners>[0]) =
 };
 
 type ColumnView = Project["columns"][number] & {
-    icon: LucideIcon;
     color: string;
 };
 interface ProjectWorkspaceProps {
@@ -132,9 +138,16 @@ interface ProjectWorkspaceProps {
     isPremium: boolean;
 }
 
-const columnStyles: Record<string, Pick<ColumnView, "icon" | "color">> = {
-    todo: { icon: Circle, color: "#94a3b8" },
-    in_progress: { icon: Clock3, color: "#3b82f6" },
+const ColumnIconPickerModal = dynamic<ProjectColumnIconPickerModalProps>(
+    () => import("../../../../src/components/project-column-icon-picker-modal").then(
+        (module) => module.ProjectColumnIconPickerModal,
+    ),
+    { ssr: false },
+);
+
+const columnStyles: Record<string, Pick<ColumnView, "color">> = {
+    todo: { color: "#94a3b8" },
+    in_progress: { color: "#3b82f6" },
 };
 
 interface TaskColumnProps {
@@ -414,17 +427,21 @@ function FilterModal({
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby={`${id}-title`}
-                aria-describedby={`${id}-description`}
-                className="flex max-h-[min(88dvh,48rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl"
+                className="flex max-h-[min(78dvh,38rem)] w-full max-w-[460px] flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-2xl"
             >
-                <header className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">
-                    <div className="min-w-0">
+                <header className="flex shrink-0 items-start justify-between gap-4 border-b border-border p-6">
+                    <div className="flex min-w-0 items-center gap-2">
                         <h2 id={`${id}-title`} className="text-base font-semibold">
                             {title}
                         </h2>
-                        <p id={`${id}-description`} className="mt-1 text-sm leading-5 text-muted-foreground">
-                            {description}
-                        </p>
+                        <span className="group relative inline-flex shrink-0">
+                            <button type="button" aria-label="Sobre os filtros" aria-describedby={`${id}-description`} className="grid size-7 place-items-center rounded-md text-muted-foreground transition hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                                <Info size={15} aria-hidden="true" />
+                            </button>
+                            <span id={`${id}-description`} role="tooltip" className="pointer-events-none absolute left-0 top-full z-10 mt-2 w-64 rounded-lg border border-border bg-popover px-3 py-2 text-xs font-normal leading-5 text-popover-foreground opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                                {description}
+                            </span>
+                        </span>
                     </div>
                     <button
                         ref={closeButtonRef}
@@ -436,10 +453,10 @@ function FilterModal({
                         <X size={17} aria-hidden="true" />
                     </button>
                 </header>
-                <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
+                <div className="min-h-0 flex-1 overflow-y-auto p-6">
                     {children}
                 </div>
-                <footer className="flex shrink-0 flex-col-reverse gap-2 border-t border-border bg-card px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                <footer className="flex shrink-0 flex-col-reverse gap-2 border-t border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
                     {footer}
                 </footer>
             </section>
@@ -463,10 +480,11 @@ interface ColumnTaskFilterMenuProps {
 const priorityFilterOptions: {
     value: Task["priority"];
     label: string;
+    Icon: typeof SignalLow;
 }[] = [
-    { value: "low", label: "Baixa" },
-    { value: "medium", label: "Média" },
-    { value: "high", label: "Alta" },
+    { value: "low", label: "Baixa", Icon: SignalLow },
+    { value: "medium", label: "Média", Icon: SignalMedium },
+    { value: "high", label: "Alta", Icon: SignalHigh },
 ];
 
 const columnSortOptions: { value: ColumnTaskSort; label: string }[] = [
@@ -572,18 +590,11 @@ function ColumnTaskFilterMenu({
                                     setDraftFilters(DEFAULT_COLUMN_TASK_FILTERS);
                                     closeModal();
                                 }}
-                                className="h-10 rounded-lg px-3 text-sm font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 sm:mr-auto"
+                                className="h-10 rounded-md px-3 text-sm font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 sm:mr-auto"
                             >
                                 Limpar filtros
                             </button>
                             <div className="flex justify-end gap-2">
-                                <button
-                                    type="button"
-                                    onClick={closeModal}
-                                    className="h-10 rounded-lg border border-border px-4 text-sm font-medium transition hover:bg-secondary"
-                                >
-                                    Cancelar
-                                </button>
                                 <button
                                     type="button"
                                     disabled={invalidDateRange}
@@ -591,16 +602,16 @@ function ColumnTaskFilterMenu({
                                         onChange(draftFilters);
                                         closeModal();
                                     }}
-                                    className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="h-10 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
-                                    Aplicar
+                                    Aplicar filtros
                                 </button>
                             </div>
                         </>
                     }
                 >
-                    <div className="space-y-6">
-                        <fieldset className="space-y-2">
+                    <div className="divide-y divide-border [&>fieldset]:py-5 first:[&>fieldset]:pt-0 last:[&>fieldset]:pb-0">
+                        <fieldset className="space-y-3">
                             <legend className="mb-1 text-sm font-semibold">
                                 Etiquetas
                             </legend>
@@ -609,25 +620,23 @@ function ColumnTaskFilterMenu({
                                     Carregando etiquetas...
                                 </p>
                             ) : labels.length > 0 ? (
-                                <div className="max-h-48 space-y-1 overflow-y-auto">
+                                <div className="flex flex-wrap gap-2">
                                     {labels.map((label) => (
-                                        <label
+                                        <button
                                             key={label.id}
-                                            className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${draftFilters.labelIds.includes(label.id) ? "bg-primary/10 text-foreground ring-1 ring-inset ring-primary/20" : "hover:bg-secondary"}`}
+                                            type="button"
+                                            aria-pressed={draftFilters.labelIds.includes(label.id)}
+                                            onClick={() => toggleDraftLabel(label.id)}
+                                            className={`inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${draftFilters.labelIds.includes(label.id) ? "border-primary bg-primary/10 text-foreground" : "border-border hover:bg-secondary"}`}
                                         >
-                                            <input
-                                                type="checkbox"
-                                                checked={draftFilters.labelIds.includes(label.id)}
-                                                onChange={() => toggleDraftLabel(label.id)}
-                                                className="size-4 shrink-0 accent-primary"
-                                            />
                                             <span
                                                 aria-hidden="true"
                                                 className="size-3 shrink-0 rounded-full"
                                                 style={{ backgroundColor: label.color }}
                                             />
                                             <span className="min-w-0 truncate">{label.name}</span>
-                                        </label>
+                                            {draftFilters.labelIds.includes(label.id) && <Check size={14} aria-hidden="true" />}
+                                        </button>
                                     ))}
                                 </div>
                             ) : isLabelsError ? (
@@ -650,33 +659,31 @@ function ColumnTaskFilterMenu({
                             )}
                         </fieldset>
 
-                        <fieldset className="space-y-2">
+                        <fieldset className="space-y-3">
                             <legend className="mb-1 text-sm font-semibold">
                                 Prioridade
                             </legend>
-                            <div className="flex flex-wrap gap-1">
+                            <div className="grid grid-cols-3 gap-2">
                                 {priorityFilterOptions.map((option) => (
-                                    <label
+                                    <button
                                         key={option.value}
-                                        className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition ${draftFilters.priorities.includes(option.value) ? "border-primary/30 bg-primary/10 text-foreground" : "border-transparent text-muted-foreground hover:bg-secondary"}`}
+                                        type="button"
+                                        aria-pressed={draftFilters.priorities.includes(option.value)}
+                                        onClick={() => toggleDraftPriority(option.value)}
+                                        className={`inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-md border px-2 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${draftFilters.priorities.includes(option.value) ? "border-primary/40 bg-primary/10 text-foreground" : "border-border text-muted-foreground hover:bg-secondary"}`}
                                     >
-                                        <input
-                                            type="checkbox"
-                                            checked={draftFilters.priorities.includes(option.value)}
-                                            onChange={() => toggleDraftPriority(option.value)}
-                                            className="size-4 accent-primary"
-                                        />
+                                        <option.Icon size={16} aria-hidden="true" />
                                         {option.label}
-                                    </label>
+                                    </button>
                                 ))}
                             </div>
                         </fieldset>
 
-                        <fieldset className="space-y-2">
+                        <fieldset className="space-y-3">
                             <legend className="mb-1 text-sm font-semibold">
                                 Última atualização
                             </legend>
-                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                                 <label className="space-y-1.5 text-sm text-muted-foreground">
                                     <span>De</span>
                                     <input
@@ -689,7 +696,7 @@ function ColumnTaskFilterMenu({
                                             ...current,
                                             updatedFrom: event.target.value,
                                         }))}
-                                        className="h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
+                                        className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm text-foreground"
                                     />
                                 </label>
                                 <label className="space-y-1.5 text-sm text-muted-foreground">
@@ -704,7 +711,7 @@ function ColumnTaskFilterMenu({
                                             ...current,
                                             updatedTo: event.target.value,
                                         }))}
-                                        className="h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
+                                        className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm text-foreground"
                                     />
                                 </label>
                             </div>
@@ -715,28 +722,23 @@ function ColumnTaskFilterMenu({
                             )}
                         </fieldset>
 
-                        <fieldset className="space-y-1">
+                        <fieldset className="space-y-3">
                             <legend className="mb-1 text-sm font-semibold">
                                 Ordenar por
                             </legend>
-                            {columnSortOptions.map((option) => (
-                                <label
-                                    key={option.value}
-                                    className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${draftFilters.sort === option.value ? "bg-primary/10 text-foreground ring-1 ring-inset ring-primary/20" : "hover:bg-secondary"}`}
-                                >
-                                    <input
-                                        type="radio"
-                                        name={`column-sort-${columnId}`}
-                                        checked={draftFilters.sort === option.value}
-                                        onChange={() => setDraftFilters((current) => ({
-                                            ...current,
-                                            sort: option.value,
-                                        }))}
-                                        className="size-4 accent-primary"
-                                    />
-                                    {option.label}
-                                </label>
-                            ))}
+                            <select
+                                aria-label={`Ordenar tarefas da coluna ${columnName}`}
+                                value={draftFilters.sort}
+                                onChange={(event) => setDraftFilters((current) => ({
+                                    ...current,
+                                    sort: event.target.value as ColumnTaskSort,
+                                }))}
+                                className="select-control h-10 w-full !rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                            >
+                                {columnSortOptions.map((option) => (
+                                    <option key={option.value} value={option.value}>{option.label}</option>
+                                ))}
+                            </select>
                         </fieldset>
                     </div>
                 </FilterModal>
@@ -813,7 +815,7 @@ function TaskColumn({
             id={`column-panel-${column.id}`}
             role="region"
             aria-label={`Coluna ${column.name}`}
-            className={`flex h-fit max-h-full w-[min(88vw,17.5rem)] max-w-full shrink-0 min-h-0 min-w-0 flex-col rounded-lg border p-2.5 transition-colors md:w-[17.5rem] ${isOver
+            className={`flex h-fit max-h-full w-[min(88vw,17.5rem)] max-w-full shrink-0 min-h-0 min-w-0 cursor-auto flex-col rounded-lg border p-2.5 transition-colors md:w-[17.5rem] ${isOver
                 ? "border-primary/60 bg-primary/5"
                 : "border-border bg-[var(--column-surface)]"
                 } ${isDragging ? "relative z-10 opacity-0" : ""} md:flex`}
@@ -824,40 +826,36 @@ function TaskColumn({
 }
 
 function ColumnDragPreview({
-    column,
-    tasks,
+    html,
+    width,
+    height,
 }: {
-    column: ColumnView;
-    tasks: Task[];
+    html: string;
+    width: number;
+    height: number;
 }) {
-    const Icon = column.icon;
-
     return (
-        <section
+        <div
             aria-hidden="true"
-            className="pointer-events-none flex max-h-[min(68dvh,42rem)] w-[min(88vw,22rem)] flex-col rounded-xl border border-primary/50 bg-card p-3 text-card-foreground shadow-2xl md:w-[22rem]"
-        >
-            <div className="mb-4 flex shrink-0 items-center gap-2 px-1 py-1">
-                <Icon size={17} style={{ color: column.color }} />
-                <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
-                    {column.name}
-                </h2>
-                <span className="rounded-md bg-secondary px-2 py-0.5 text-xs text-muted-foreground">
-                    {tasks.length}
-                </span>
-            </div>
-            <div className="min-h-0 flex-1 space-y-3 overflow-hidden">
-                {tasks.map((task) => (
-                    <div
-                        key={task.id}
-                        className="rounded-xl border border-border bg-background p-3 text-sm shadow-sm"
-                    >
-                        {task.title}
-                    </div>
-                ))}
-            </div>
-        </section>
+            className="pointer-events-none shrink-0"
+            style={{ width, height }}
+            dangerouslySetInnerHTML={{ __html: html }}
+        />
     );
+}
+
+interface ColumnDragSnapshot {
+    html: string;
+    width: number;
+    height: number;
+}
+
+interface BoardPanPointer {
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startScrollLeft: number;
+    isPanning: boolean;
 }
 
 export default function ProjectWorkspace({
@@ -876,9 +874,6 @@ export default function ProjectWorkspace({
         staleTime: 5 * 60 * 1000,
     });
     const columnOptions = columnOptionsQuery.data ?? [];
-    const selectableIconOptions = columnOptions.filter(
-        (option) => option.kind === "icon" && option.enabled,
-    );
     const selectableColorOptions = columnOptions.filter(
         (option) => option.kind === "color" && option.enabled,
     );
@@ -899,21 +894,14 @@ export default function ProjectWorkspace({
                 .sort((a, b) => a.position - b.position)
                 .map((column) => {
                     const options = columnOptionsQuery.data ?? [];
-                    const iconOption = options.find(
-                        (option) => option.id === column.iconOptionId,
-                    );
                     const colorOption = options.find(
                         (option) => option.id === column.colorOptionId,
                     );
                     const fallback = columnStyles[column.id] ?? {
-                        icon: Circle,
                         color: "#94a3b8",
                     };
                     return {
                         ...column,
-                        icon: iconOption
-                            ? getProjectColumnIcon(iconOption.value)
-                            : fallback.icon,
                         color: colorOption?.value ?? fallback.color,
                     };
                 }),
@@ -1072,6 +1060,12 @@ export default function ProjectWorkspace({
     const [error, setError] = useState<string | null>(null);
     const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
     const [activeColumnId, setActiveColumnId] = useState<string | null>(null);
+    const [columnDragSnapshot, setColumnDragSnapshot] = useState<ColumnDragSnapshot | null>(null);
+    const boardScrollRef = useRef<HTMLDivElement>(null);
+    const boardPanPointerRef = useRef<BoardPanPointer | null>(null);
+    const [isBoardPanning, setIsBoardPanning] = useState(false);
+    const [hasHorizontalBoardOverflow, setHasHorizontalBoardOverflow] = useState(false);
+    const previousUserSelectRef = useRef("");
     const [pendingDelete, setPendingDelete] = useState<"task" | "project" | null>(null);
     const [columnToCompleteAll, setColumnToCompleteAll] = useState<string | null>(null);
     const [isCompletingAll, setIsCompletingAll] = useState(false);
@@ -1081,10 +1075,12 @@ export default function ProjectWorkspace({
     const [columnEditor, setColumnEditor] = useState<{
         id: string | null;
         name: string;
-        iconOptionId: string;
+        iconOptionId: string | null;
         colorOptionId: string;
         focus: ColumnEditFocus;
     } | null>(null);
+    const [isColumnIconPickerOpen, setIsColumnIconPickerOpen] = useState(false);
+    const columnIconPickerTriggerRef = useRef<HTMLButtonElement>(null);
     const [isSavingColumn, setIsSavingColumn] = useState(false);
     const [columnNameEditor, setColumnNameEditor] = useState<{
         id: string;
@@ -1096,6 +1092,11 @@ export default function ProjectWorkspace({
     const columnNameInputRef = useRef<HTMLInputElement>(null);
     const [columnToDelete, setColumnToDelete] = useState<ColumnView | null>(null);
     const [isDeletingColumn, setIsDeletingColumn] = useState(false);
+    const [columnDeleteStrategy, setColumnDeleteStrategy] = useState<"move" | "archive">("move");
+    const [columnDeleteTargetId, setColumnDeleteTargetId] = useState("");
+    const [taskToRestore, setTaskToRestore] = useState<Task | null>(null);
+    const [restoreTargetColumnId, setRestoreTargetColumnId] = useState("");
+    const [isRestoringTask, setIsRestoringTask] = useState(false);
     const freeColumnLimitReached =
         !isPremium &&
         currentProject.columns.filter((column) => column.isCustom).length >= 1;
@@ -1115,6 +1116,38 @@ export default function ProjectWorkspace({
     );
     const archivedColumns = columns.filter((column) => column.archivedAt);
     const visibleColumns = columns.filter((column) => !column.archivedAt);
+    useEffect(() => {
+        const board = boardScrollRef.current;
+        if (!board || taskView !== "board") {
+            setHasHorizontalBoardOverflow(false);
+            return;
+        }
+
+        const updateOverflow = () => {
+            const hasOverflow = board.scrollWidth > board.clientWidth;
+            setHasHorizontalBoardOverflow((current) =>
+                current === hasOverflow ? current : hasOverflow,
+            );
+        };
+        const resizeObserver = new ResizeObserver(updateOverflow);
+        resizeObserver.observe(board);
+        Array.from(board.children).forEach((child) => resizeObserver.observe(child));
+        const mutationObserver = new MutationObserver(() => {
+            updateOverflow();
+            Array.from(board.children).forEach((child) => resizeObserver.observe(child));
+        });
+        mutationObserver.observe(board, { childList: true, subtree: true, attributes: true });
+        updateOverflow();
+
+        return () => {
+            resizeObserver.disconnect();
+            mutationObserver.disconnect();
+        };
+    }, [taskView, visibleColumns.length]);
+
+    useEffect(() => () => {
+        document.documentElement.style.userSelect = previousUserSelectRef.current;
+    }, []);
     const tasksByStatus = useMemo(() => {
         const grouped: Record<string, Task[]> = Object.fromEntries(
             columns.map((column) => [column.id, []]),
@@ -1168,6 +1201,12 @@ export default function ProjectWorkspace({
     const deletingColumnTaskCount = columnToDelete
         ? tasksByStatus[columnToDelete.id]?.length ?? 0
         : 0;
+    const deleteColumnDestinations = columnToDelete
+        ? visibleColumns.filter((column) => column.id !== columnToDelete.id)
+        : [];
+    const cannotDeleteLastActiveColumn = Boolean(
+        columnToDelete && !columnToDelete.archivedAt && visibleColumns.length <= 1,
+    );
 
     async function changeTaskStatus(task: Task, completed: boolean) {
         const previousTasks = tasks;
@@ -1209,13 +1248,13 @@ export default function ProjectWorkspace({
         }
     }
 
-    async function changeTaskArchivedState(task: Task, archived: boolean) {
+    async function changeTaskArchivedState(task: Task, archived: boolean, targetColumnId?: string) {
         const previousTasks = tasks;
         const archivedAt = archived ? new Date() : null;
         setTasks((items) =>
             items.map((item) =>
                 item.id === task.id
-                    ? { ...item, archivedAt, updatedAt: new Date() }
+                    ? { ...item, ...(targetColumnId ? { status: targetColumnId } : {}), archivedAt, updatedAt: new Date() }
                     : item,
             ),
         );
@@ -1225,6 +1264,7 @@ export default function ProjectWorkspace({
                 project.id,
                 task.id,
                 archived,
+                targetColumnId,
             );
             setTasks((items) =>
                 items.map((item) =>
@@ -1234,6 +1274,7 @@ export default function ProjectWorkspace({
             toast.success(
                 archived ? "Tarefa arquivada." : "Tarefa restaurada.",
             );
+            return true;
         } catch (error) {
             setTasks(previousTasks);
             void queryClient.invalidateQueries({
@@ -1246,6 +1287,36 @@ export default function ProjectWorkspace({
                       ? "Não foi possível arquivar a tarefa."
                       : "Não foi possível restaurar a tarefa.",
             );
+            return false;
+        }
+    }
+
+    function requestRestoreArchivedTask(task: Task) {
+        if (visibleColumns.some((column) => column.id === task.status)) {
+            void changeTaskArchivedState(task, false);
+            return;
+        }
+        const target = visibleColumns[0];
+        if (!target) {
+            toast.error("Restaure ou crie uma coluna ativa antes de restaurar esta tarefa.");
+            return;
+        }
+        setTaskToRestore(task);
+        setRestoreTargetColumnId(target.id);
+    }
+
+    async function confirmRestoreArchivedTask() {
+        if (!taskToRestore || !restoreTargetColumnId || isRestoringTask) return;
+        setIsRestoringTask(true);
+        try {
+            const restored = await changeTaskArchivedState(
+                taskToRestore,
+                false,
+                restoreTargetColumnId,
+            );
+            if (restored) setTaskToRestore(null);
+        } finally {
+            setIsRestoringTask(false);
         }
     }
 
@@ -1390,10 +1461,11 @@ export default function ProjectWorkspace({
         setColumnEditor({
             id: column.id,
             name: column.name,
-            iconOptionId: column.iconOptionId ?? selectableIconOptions[0]?.id ?? "",
+            iconOptionId: column.iconOptionId ?? null,
             colorOptionId: column.colorOptionId ?? selectableColorOptions[0]?.id ?? "",
             focus,
         });
+        setIsColumnIconPickerOpen(focus === "icon");
     }
 
     function startColumnNameEditing(column: ColumnView) {
@@ -1429,12 +1501,10 @@ export default function ProjectWorkspace({
             return;
         }
 
-        const iconOptionId =
-            column.iconOptionId ?? selectableIconOptions[0]?.id ?? "";
         const colorOptionId =
             column.colorOptionId ?? selectableColorOptions[0]?.id ?? "";
-        if (!iconOptionId || !colorOptionId) {
-            toast.error("Selecione um ícone e uma cor para a coluna.");
+        if (!colorOptionId) {
+            toast.error("Selecione uma cor para a coluna.");
             return;
         }
 
@@ -1444,7 +1514,7 @@ export default function ProjectWorkspace({
             const updatedColumn = await renameProjectColumn(
                 project.id,
                 column.id,
-                { name, iconOptionId, colorOptionId },
+                { name, colorOptionId },
             );
             replaceCurrentColumn(updatedColumn);
             setColumnNameEditor(null);
@@ -1468,8 +1538,8 @@ export default function ProjectWorkspace({
         const formData = new FormData(event.currentTarget);
         const name = String(formData.get("name") ?? "").trim();
         if (!name) return;
-        if (!columnEditor.iconOptionId || !columnEditor.colorOptionId) {
-            toast.error("Selecione um ícone e uma cor para a coluna.");
+        if (!columnEditor.colorOptionId) {
+            toast.error("Selecione uma cor para a coluna.");
             return;
         }
 
@@ -1501,22 +1571,50 @@ export default function ProjectWorkspace({
         }
     }
 
+    function requestDeleteColumn(column: ColumnView) {
+        const destinations = visibleColumns.filter((item) => item.id !== column.id);
+        setColumnDeleteStrategy(destinations.length ? "move" : "archive");
+        setColumnDeleteTargetId(destinations[0]?.id ?? "");
+        setColumnToDelete(column);
+    }
+
     async function confirmDeleteColumn() {
-        if (!columnToDelete || isDeletingColumn) return;
+        if (!columnToDelete || isDeletingColumn || cannotDeleteLastActiveColumn) return;
         setIsDeletingColumn(true);
 
         try {
-            const columns = await deleteProjectColumn(project.id, columnToDelete.id);
-            setCurrentProject((current) => ({ ...current, columns }));
+            const result = await deleteProjectColumn(project.id, columnToDelete.id, {
+                expectedTaskCount: deletingColumnTaskCount,
+                ...(deletingColumnTaskCount > 0
+                    ? {
+                        strategy: columnDeleteStrategy,
+                        ...(columnDeleteStrategy === "move" ? { targetColumnId: columnDeleteTargetId } : {}),
+                    }
+                    : {}),
+            });
+            setCurrentProject((current) => ({ ...current, columns: result.columns }));
+            if (result.taskChanges.length) {
+                const changes = new Map(result.taskChanges.map((change) => [change.id, change]));
+                setTasks((current) => current.map((task) => {
+                    const change = changes.get(task.id);
+                    return change ? { ...task, ...change } : task;
+                }));
+            }
             setColumnToDelete(null);
-            toast.success("Coluna excluída.");
+            toast.success(
+                deletingColumnTaskCount > 0 && columnDeleteStrategy === "move"
+                    ? "Tarefas movidas e coluna excluída."
+                    : deletingColumnTaskCount > 0
+                      ? "Tarefas arquivadas e coluna excluída."
+                      : "Coluna excluída.",
+            );
         } catch (error) {
+            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
             toast.error(error instanceof Error ? error.message : "Não foi possível excluir a coluna.");
         } finally {
             setIsDeletingColumn(false);
         }
     }
-
     async function changeColumnArchivedState(
         column: ColumnView,
         archived: boolean,
@@ -1624,19 +1722,135 @@ export default function ProjectWorkspace({
         const activeId = String(event.active.id);
         const columnId = getColumnIdFromDndId(activeId);
         if (columnId) {
+            const columnElement = document.getElementById(`column-panel-${columnId}`);
+            if (columnElement) {
+                const width = columnElement.offsetWidth;
+                const height = columnElement.offsetHeight;
+                const clone = columnElement.cloneNode(true) as HTMLElement;
+                clone.removeAttribute("id");
+                clone.classList.remove("opacity-0");
+                clone.style.transform = "none";
+                clone.style.transition = "none";
+                clone.style.opacity = "1";
+                clone.style.width = `${width}px`;
+                clone.style.height = `${height}px`;
+                clone.style.maxWidth = "none";
+                clone.style.maxHeight = "none";
+
+                const sourceNodes = [columnElement, ...columnElement.querySelectorAll<HTMLElement>("*")];
+                const clonedNodes = [clone, ...clone.querySelectorAll<HTMLElement>("*")];
+                sourceNodes.forEach((source, index) => {
+                    const cloned = clonedNodes[index];
+                    if (!cloned) return;
+                    if (source instanceof HTMLInputElement && cloned instanceof HTMLInputElement) {
+                        cloned.value = source.value;
+                        cloned.checked = source.checked;
+                    }
+                    if (source instanceof HTMLTextAreaElement && cloned instanceof HTMLTextAreaElement) {
+                        cloned.value = source.value;
+                    }
+                    if (source instanceof HTMLElement && cloned instanceof HTMLElement) {
+                        cloned.scrollTop = source.scrollTop;
+                        cloned.scrollLeft = source.scrollLeft;
+                        if (source !== columnElement) cloned.removeAttribute("id");
+                    }
+                });
+
+                setColumnDragSnapshot({
+                    html: clone.outerHTML,
+                    width,
+                    height,
+                });
+            } else {
+                setColumnDragSnapshot(null);
+            }
             setActiveColumnId(columnId);
             setActiveTaskId(null);
             return;
         }
 
+        setColumnDragSnapshot(null);
         setActiveColumnId(null);
         setActiveTaskId(activeId);
+    }
+
+    function endBoardPan(pointerId?: number) {
+        const pointer = boardPanPointerRef.current;
+        if (!pointer || (pointerId !== undefined && pointer.pointerId !== pointerId)) return;
+        boardPanPointerRef.current = null;
+        if (pointer.isPanning) {
+            document.documentElement.style.userSelect = previousUserSelectRef.current;
+            setIsBoardPanning(false);
+        }
+    }
+
+    function handleBoardPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+        const board = event.currentTarget;
+        if (
+            event.button !== 0 ||
+            event.pointerType !== "mouse" ||
+            board.scrollWidth <= board.clientWidth
+        ) return;
+
+        const rect = board.getBoundingClientRect();
+        const x = event.clientX - rect.left - board.clientLeft;
+        const y = event.clientY - rect.top - board.clientTop;
+        if (x < 0 || y < 0 || x >= board.clientWidth || y >= board.clientHeight) return;
+
+        const target = event.target;
+        if (
+            target instanceof Element &&
+            target.closest(
+                "section[role='region'], article, button, a, input, textarea, select, option, summary, [role='button'], [role='menu'], [role='menuitem'], [contenteditable='true'], [data-column-drag-handle]",
+            )
+        ) return;
+
+        boardPanPointerRef.current = {
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            startScrollLeft: board.scrollLeft,
+            isPanning: false,
+        };
+    }
+
+    function handleBoardPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+        const pointer = boardPanPointerRef.current;
+        if (!pointer || pointer.pointerId !== event.pointerId) return;
+
+        const deltaX = event.clientX - pointer.startX;
+        const deltaY = event.clientY - pointer.startY;
+        if (!pointer.isPanning) {
+            if (Math.abs(deltaX) < 5 && Math.abs(deltaY) < 5) return;
+            if (Math.abs(deltaX) <= Math.abs(deltaY)) {
+                endBoardPan(event.pointerId);
+                return;
+            }
+
+            pointer.isPanning = true;
+            previousUserSelectRef.current = document.documentElement.style.userSelect;
+            document.documentElement.style.userSelect = "none";
+            setIsBoardPanning(true);
+            try {
+                event.currentTarget.setPointerCapture(event.pointerId);
+            } catch {
+                // The pointer may have been released before capture was requested.
+            }
+        }
+
+        event.preventDefault();
+        event.currentTarget.scrollLeft = pointer.startScrollLeft - deltaX;
+    }
+
+    function handleBoardPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+        endBoardPan(event.pointerId);
     }
 
     async function handleDragEnd(event: DragEndEvent) {
         const { active, over } = event;
         setActiveTaskId(null);
         setActiveColumnId(null);
+        setColumnDragSnapshot(null);
 
         if (!over || active.id === over.id) return;
 
@@ -1929,7 +2143,7 @@ export default function ProjectWorkspace({
     }
 
     return (
-        <div className="flex min-h-0 flex-col gap-3 text-foreground md:h-[calc(100dvh-7rem)] md:overflow-hidden">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 text-foreground">
             <header className="flex min-h-10 shrink-0 items-center justify-between gap-1 border-b border-border/80 pb-2">
                 <div className="flex min-w-0 items-center gap-1.5">
                     <Link
@@ -1972,10 +2186,10 @@ export default function ProjectWorkspace({
                         aria-haspopup="dialog"
                         aria-pressed={selectedLabelIds.length > 0}
                         title="Filtrar e gerenciar etiquetas"
-                        className={`relative grid size-10 shrink-0 place-items-center rounded-lg border bg-card transition hover:border-primary/50 hover:bg-secondary hover:text-foreground ${selectedLabelIds.length ? "border-primary/50 text-primary" : "border-border text-muted-foreground"}`}
+                        className={`relative isolate grid size-10 shrink-0 place-items-center overflow-visible rounded-lg border bg-card transition hover:border-primary/50 hover:bg-secondary hover:text-foreground ${selectedLabelIds.length ? "border-primary/50 text-primary" : "border-border text-muted-foreground"}`}
                     >
                         <Tag size={16} aria-hidden="true" />
-                        {selectedLabelIds.length > 0 && <span className="absolute -right-1 -top-1 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[9px] font-bold leading-4 text-primary-foreground">{selectedLabelIds.length}</span>}
+                        {selectedLabelIds.length > 0 && <span aria-hidden="true" className="absolute right-0 top-0 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[9px] font-bold leading-none text-primary-foreground">{selectedLabelIds.length}</span>}
                     </button>
                     <button
                         type="button"
@@ -2111,6 +2325,7 @@ export default function ProjectWorkspace({
                         onDragCancel={() => {
                             setActiveTaskId(null);
                             setActiveColumnId(null);
+                            setColumnDragSnapshot(null);
                         }}
                     >
                         <SortableContext
@@ -2119,11 +2334,18 @@ export default function ProjectWorkspace({
                             )}
                             strategy={horizontalListSortingStrategy}
                         >
-                        <div className={taskView === "board"
-                            ? "flex h-[min(72dvh,48rem)] min-h-[22rem] min-w-0 flex-1 items-start gap-3 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-3 md:min-h-0 md:gap-3"
-                            : "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pb-3"}>
+                        <div
+                            ref={boardScrollRef}
+                            onPointerDown={handleBoardPointerDown}
+                            onPointerMove={handleBoardPointerMove}
+                            onPointerUp={handleBoardPointerUp}
+                            onPointerCancel={handleBoardPointerUp}
+                            onLostPointerCapture={handleBoardPointerUp}
+                            className={`${taskView === "board"
+                                ? "flex min-h-0 min-w-0 flex-1 items-start gap-3 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-4 md:gap-3"
+                                : "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pb-3"} ${taskView === "board" && hasHorizontalBoardOverflow ? "cursor-grab" : ""} ${isBoardPanning ? "cursor-grabbing select-none" : ""}`}
+                        >
                             {(taskView === "board" ? visibleColumns : []).map((column) => {
-                                const Icon = column.icon;
                                 const columnTasks = filteredTasksByStatus[column.id] ?? [];
                                 const columnFilters = columnTaskFilters[column.id]
                                     ?? DEFAULT_COLUMN_TASK_FILTERS;
@@ -2157,7 +2379,7 @@ export default function ProjectWorkspace({
                             >
                                 {isEditingColumnName ? (
                                     <div className="flex min-w-0 flex-1 items-center gap-2">
-                                        <Icon size={17} style={{ color: column.color }} />
+                                        <ProjectColumnIcon iconId={column.iconOptionId} size={17} style={{ color: column.color }} aria-hidden="true" />
                                         <input
                                             ref={columnNameInputRef}
                                             type="text"
@@ -2198,7 +2420,7 @@ export default function ProjectWorkspace({
                                     </div>
                                 ) : dragHandle(
                                     <>
-                                        <Icon size={17} style={{ color: column.color }} />
+                                        <ProjectColumnIcon iconId={column.iconOptionId} size={17} style={{ color: column.color }} aria-hidden="true" />
 
                                         <h2
                                             onClick={
@@ -2241,7 +2463,7 @@ export default function ProjectWorkspace({
                                         columnId={column.id}
                                         columnName={column.name}
                                         canManage={isOwner}
-                                        canDelete={isOwner && column.isCustom}
+                                        canDelete={isOwner && column.isCustom && (Boolean(column.archivedAt) || visibleColumns.length > 1)}
                                         canArchive={column.isCustom}
                                         canArchiveTasks
                                         canCompleteAll={taskView === "board" && columnTasks.some((task) => !task.completedAt)}
@@ -2255,7 +2477,7 @@ export default function ProjectWorkspace({
                                                 ? startColumnNameEditing(column)
                                                 : editColumn(column, focus)
                                         }
-                                        onDelete={() => setColumnToDelete(column)}
+                                        onDelete={() => requestDeleteColumn(column)}
                                     />
                                 </div>
                             </div>
@@ -2335,7 +2557,7 @@ export default function ProjectWorkspace({
                                         {archivedTab === "tasks" ? (
                                             searchedArchivedTasks.length > 0 ? (
                                                 <div className="max-w-3xl space-y-2">
-                                                    {searchedArchivedTasks.map((task) => <TaskCard key={task.id} task={task} onEdit={openEditModal} onRestore={(item) => void changeTaskArchivedState(item, false)} compact disableDrag />)}
+                                                    {searchedArchivedTasks.map((task) => <TaskCard key={task.id} task={task} onEdit={openEditModal} onRestore={requestRestoreArchivedTask} compact disableDrag />)}
                                                 </div>
                                             ) : (
                                                 <p className="max-w-3xl rounded-lg border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
@@ -2345,11 +2567,10 @@ export default function ProjectWorkspace({
                                         ) : searchedArchivedColumns.length > 0 ? (
                                             <div className="max-w-3xl divide-y divide-border">
                                                 {searchedArchivedColumns.map((column) => {
-                                                    const Icon = column.icon;
                                                     const count = tasksByStatus[column.id]?.length ?? 0;
                                                     return <article key={column.id} className="flex items-center justify-between gap-3 py-3">
                                                         <div className="flex min-w-0 items-center gap-2.5">
-                                                            <Icon size={16} style={{ color: column.color }} aria-hidden="true" />
+                                                            <ProjectColumnIcon iconId={column.iconOptionId} size={16} style={{ color: column.color }} aria-hidden="true" />
                                                             <span className="truncate text-sm font-medium">{column.name}</span>
                                                             <span className="rounded bg-secondary px-1.5 py-0.5 text-xs text-muted-foreground">{count}</span>
                                                         </div>
@@ -2367,13 +2588,13 @@ export default function ProjectWorkspace({
                             )}                            {isOwner && taskView === "board" && (
                         <button
                             type="button"
-                            onClick={() => setColumnEditor({
+                            onClick={() => { setColumnEditor({
                                 id: null,
                                 name: "",
-                                iconOptionId: selectableIconOptions[0]?.id ?? "",
+                                iconOptionId: "icon-list",
                                 colorOptionId: selectableColorOptions[0]?.id ?? "",
                                 focus: "name",
-                            })}
+                            }); setIsColumnIconPickerOpen(false);}}
                             disabled={freeColumnLimitReached}
                             title={freeColumnLimitReached ? "O plano Free permite uma coluna personalizada por projeto" : undefined}
                             className="flex h-fit max-h-full w-[min(88vw,17.5rem)] shrink-0 items-center gap-2 self-start rounded-lg border border-border bg-secondary/70 px-3 py-3 text-sm font-medium text-foreground transition hover:border-primary/50 hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-50 md:w-[17.5rem]"
@@ -2392,11 +2613,8 @@ export default function ProjectWorkspace({
                         </div>
                         </SortableContext>
                         <DragOverlay dropAnimation={null}>
-                            {activeColumn ? (
-                                <ColumnDragPreview
-                                    column={activeColumn}
-                                    tasks={filteredTasksByStatus[activeColumn.id] ?? []}
-                                />
+                            {activeColumn && columnDragSnapshot ? (
+                                <ColumnDragPreview {...columnDragSnapshot} />
                             ) : activeTask ? (
                                 <TaskCard
                                     task={activeTask}
@@ -2478,7 +2696,7 @@ export default function ProjectWorkspace({
                             />
                         </label>
                         {columnOptionsQuery.isPending ? (
-                            <p className="text-sm text-muted-foreground">Carregando opções de ícones e cores…</p>
+                            <p className="text-sm text-muted-foreground">Carregando cores…</p>
                         ) : columnOptionsQuery.isError ? (
                             <div role="alert" className="flex items-center justify-between gap-3 text-sm text-danger">
                                 <span>Não foi possível carregar as opções.</span>
@@ -2494,29 +2712,26 @@ export default function ProjectWorkspace({
                             <>
                                 <fieldset className="space-y-2">
                                     <legend className="text-sm font-medium">Ícone</legend>
-                                    <div role="group" aria-label="Ícone da coluna" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                                        {columnOptions.filter((option) =>
-                                            option.kind === "icon" &&
-                                            (option.enabled || option.id === columnEditor.iconOptionId),
-                                        ).map((option) => {
-                                            const OptionIcon = getProjectColumnIcon(option.value);
-                                            const selected = columnEditor.iconOptionId === option.id;
-                                            return (
-                                                <button
-                                                    key={option.id}
-                                                    type="button"
-                                                    autoFocus={columnEditor.focus === "icon" && option.id === selectableIconOptions[0]?.id}
-                                                    aria-pressed={selected}
-                                                    disabled={isSavingColumn || !option.enabled}
-                                                    onClick={() => setColumnEditor((current) => current ? { ...current, iconOptionId: option.id } : current)}
-                                                    className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs transition disabled:cursor-not-allowed disabled:opacity-60 ${selected ? "border-primary bg-primary/10 text-foreground" : "border-border bg-background text-muted-foreground hover:bg-secondary"}`}
-                                                >
-                                                    <OptionIcon size={16} aria-hidden="true" />
-                                                    <span className="truncate">{option.label}</span>
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
+                                    <button
+                                        ref={columnIconPickerTriggerRef}
+                                        type="button"
+                                        aria-haspopup="dialog"
+                                        aria-label={columnEditor.iconOptionId ? "Alterar ícone da coluna" : "Escolher ícone para a coluna"}
+                                        onClick={() => setIsColumnIconPickerOpen(true)}
+                                        className="flex h-11 w-full items-center gap-3 rounded-lg border border-border bg-background px-3 text-sm transition hover:border-primary/50 hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    >
+                                        {columnEditor.iconOptionId ? (
+                                            <ProjectColumnIcon iconId={columnEditor.iconOptionId} size={18} className="shrink-0 text-primary" aria-hidden="true" />
+                                        ) : (
+                                            <span className="grid size-[18px] shrink-0 place-items-center rounded border border-dashed border-muted-foreground/50" aria-hidden="true" />
+                                        )}
+                                        <span className="min-w-0 flex-1 truncate text-left">
+                                            {columnEditor.iconOptionId ? "Alterar ícone" : "Sem ícone — escolher"}
+                                        </span>
+                                        <span className="text-xs text-muted-foreground">
+                                            {columnEditor.iconOptionId ? columnEditor.iconOptionId.replace(/^icon-/, "") : "Opcional"}
+                                        </span>
+                                    </button>
                                 </fieldset>
                                 <fieldset className="space-y-2">
                                     <legend className="text-sm font-medium">Cor do ícone</legend>
@@ -2547,8 +2762,8 @@ export default function ProjectWorkspace({
                                         })}
                                     </div>
                                 </fieldset>
-                                {(selectableIconOptions.length === 0 || selectableColorOptions.length === 0) && (
-                                    <p className="text-xs text-warning">O administrador precisa disponibilizar ao menos um ícone e uma cor.</p>
+                                {selectableColorOptions.length === 0 && (
+                                    <p className="text-xs text-warning">Um administrador precisa disponibilizar ao menos uma cor.</p>
                                 )}
                             </>
                         )}
@@ -2563,7 +2778,7 @@ export default function ProjectWorkspace({
                             </button>
                             <button
                                 type="submit"
-                                disabled={isSavingColumn || columnOptionsQuery.isPending || columnOptionsQuery.isError || selectableIconOptions.length === 0 || selectableColorOptions.length === 0 || !columnEditor.iconOptionId || !columnEditor.colorOptionId}
+                                disabled={isSavingColumn || columnOptionsQuery.isPending || columnOptionsQuery.isError || selectableColorOptions.length === 0 || !columnEditor.colorOptionId}
                                 className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
                             >
                                 {isSavingColumn ? "Salvando..." : "Salvar"}
@@ -2571,6 +2786,20 @@ export default function ProjectWorkspace({
                         </div>
                     </form>
                 </div>
+            )}
+            {columnEditor && isColumnIconPickerOpen && (
+                <ColumnIconPickerModal
+                    selectedIconId={columnEditor.iconOptionId}
+                    onClose={() => {
+                        setIsColumnIconPickerOpen(false);
+                        requestAnimationFrame(() => columnIconPickerTriggerRef.current?.focus());
+                    }}
+                    onApply={(iconOptionId) => {
+                        setColumnEditor((current) => current ? { ...current, iconOptionId } : current);
+                        setIsColumnIconPickerOpen(false);
+                        requestAnimationFrame(() => columnIconPickerTriggerRef.current?.focus());
+                    }}
+                />
             )}
             {columnToDelete && (
                 <div
@@ -2586,40 +2815,142 @@ export default function ProjectWorkspace({
                         aria-modal="true"
                         aria-labelledby="delete-column-title"
                         aria-describedby="delete-column-description"
-                        className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl"
+                        className="w-full max-w-md rounded-xl border border-border bg-card p-6 text-card-foreground shadow-2xl"
                     >
-                        <h2 id="delete-column-title" className="text-lg font-semibold">
-                            Excluir coluna?
-                        </h2>
-                        <p id="delete-column-description" className="mt-2 text-sm leading-6 text-muted-foreground">
-                            {deletingColumnTaskCount
-                                ? `A coluna “${columnToDelete.name}” ainda possui ${deletingColumnTaskCount} ${deletingColumnTaskCount === 1 ? "tarefa" : "tarefas"}. Mova ${deletingColumnTaskCount === 1 ? "a tarefa" : "as tarefas"} para outra coluna antes de excluí-la.`
-                                : `A coluna “${columnToDelete.name}” será removida. Nenhuma tarefa será excluída.`}
+                        <header className="flex items-start gap-3">
+                            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-danger/10 text-danger">
+                                <Trash2 size={17} aria-hidden="true" />
+                            </span>
+                            <div className="min-w-0">
+                                <h2 id="delete-column-title" className="text-lg font-semibold">
+                                    Excluir coluna
+                                </h2>
+                                <p id="delete-column-description" className="mt-1 truncate text-sm text-muted-foreground">
+                                    {columnToDelete.name}
+                                </p>
+                            </div>
+                        </header>
+
+                        {deletingColumnTaskCount > 0 && (
+                            <div className="mt-5 space-y-4">
+                                <p className="text-sm leading-5 text-muted-foreground">
+                                    {deletingColumnTaskCount} {deletingColumnTaskCount === 1 ? "tarefa ativa será afetada." : "tarefas ativas serão afetadas."}
+                                </p>
+                                <div role="radiogroup" aria-label="Como tratar as tarefas" className="space-y-2">
+                                    <button
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={columnDeleteStrategy === "move"}
+                                        disabled={!deleteColumnDestinations.length || isDeletingColumn}
+                                        onClick={() => setColumnDeleteStrategy("move")}
+                                        className={columnDeleteStrategy === "move" ? "flex w-full items-start gap-3 rounded-lg border border-primary bg-primary/5 p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-50" : "flex w-full items-start gap-3 rounded-lg border border-border p-3 text-left transition hover:bg-secondary/60 disabled:cursor-not-allowed disabled:opacity-50"}
+                                    >
+                                        <ArrowRight size={17} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+                                        <span>
+                                            <span className="block text-sm font-medium">Mover tarefas</span>
+                                            <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">Mantenha as tarefas ativas em outra coluna do projeto.</span>
+                                        </span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={columnDeleteStrategy === "archive"}
+                                        disabled={isDeletingColumn}
+                                        onClick={() => setColumnDeleteStrategy("archive")}
+                                        className={columnDeleteStrategy === "archive" ? "flex w-full items-start gap-3 rounded-lg border border-primary bg-primary/5 p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-50" : "flex w-full items-start gap-3 rounded-lg border border-border p-3 text-left transition hover:bg-secondary/60 disabled:cursor-not-allowed disabled:opacity-50"}
+                                    >
+                                        <Archive size={17} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                        <span>
+                                            <span className="block text-sm font-medium">Arquivar tarefas</span>
+                                            <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">As tarefas ficam disponíveis na área de arquivados.</span>
+                                        </span>
+                                    </button>
+                                </div>
+
+                                {columnDeleteStrategy === "move" && (
+                                    <label className="block space-y-1.5 text-sm font-medium">
+                                        <span>Coluna de destino</span>
+                                        <select
+                                            value={columnDeleteTargetId}
+                                            onChange={(event) => setColumnDeleteTargetId(event.target.value)}
+                                            disabled={isDeletingColumn || !deleteColumnDestinations.length}
+                                            className="select-control h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                                        >
+                                            {deleteColumnDestinations.map((destination) => (
+                                                <option key={destination.id} value={destination.id}>{destination.name}</option>
+                                            ))}
+                                        </select>
+                                    </label>
+                                )}
+                            </div>
+                        )}
+
+                        {cannotDeleteLastActiveColumn && (
+                            <p className="mt-4 rounded-md border border-danger/20 bg-danger/5 px-3 py-2 text-sm text-danger">
+                                O projeto precisa manter ao menos uma coluna ativa.
+                            </p>
+                        )}
+                        <p className="mt-4 text-xs text-muted-foreground">
+                            Nenhuma tarefa será excluída permanentemente.
                         </p>
+
                         <div className="mt-6 flex justify-end gap-2">
                             <button
                                 type="button"
                                 onClick={() => setColumnToDelete(null)}
                                 disabled={isDeletingColumn}
                                 autoFocus
-                                className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary disabled:opacity-50"
+                                className="rounded-md border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary disabled:opacity-50"
                             >
                                 Cancelar
                             </button>
                             <button
                                 type="button"
                                 onClick={() => void confirmDeleteColumn()}
-                                disabled={isDeletingColumn || deletingColumnTaskCount > 0}
-                                className="inline-flex items-center gap-2 rounded-lg bg-danger px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                                disabled={isDeletingColumn || cannotDeleteLastActiveColumn || (deletingColumnTaskCount > 0 && (columnDeleteStrategy === "move" && (!columnDeleteTargetId || !deleteColumnDestinations.some((column) => column.id === columnDeleteTargetId))))}
+                                className="inline-flex items-center gap-2 rounded-md bg-danger px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 {isDeletingColumn && <LoaderCircle size={15} className="animate-spin" />}
-                                {isDeletingColumn ? "Excluindo..." : "Excluir coluna"}
+                                {isDeletingColumn
+                                    ? "Processando..."
+                                    : deletingColumnTaskCount > 0
+                                      ? columnDeleteStrategy === "move" ? "Mover e excluir" : "Arquivar e excluir"
+                                      : "Excluir coluna"}
                             </button>
                         </div>
                     </section>
                 </div>
-            )}
-            {pendingDelete && <div className="fixed inset-0 z-[70] grid place-items-center bg-black/65 p-4 backdrop-blur-sm"><section role="alertdialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl"><h2 className="text-lg font-semibold">Excluir {pendingDelete === "task" ? "tarefa" : "projeto"}?</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">{pendingDelete === "task" ? `A tarefa “${selectedTask?.title}” será removida. Você terá 7 segundos para desfazer.` : `O projeto “${selectedProject?.name}” e suas tarefas serão ocultados agora e excluídos permanentemente em 10 segundos. Use o botão Restaurar na notificação para cancelar.`}</p><div className="mt-6 flex justify-end gap-2"><button type="button" onClick={() => setPendingDelete(null)} className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary">Cancelar</button><button type="button" onClick={confirmDelete} className="rounded-lg bg-danger px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110">Excluir</button></div></section></div>}
+            )}            {taskToRestore && (
+                <div className="fixed inset-0 z-[70] grid place-items-center bg-black/65 p-4 backdrop-blur-sm">
+                    <section role="dialog" aria-modal="true" aria-labelledby="restore-task-title" className="w-full max-w-md rounded-xl border border-border bg-card p-6 text-card-foreground shadow-2xl">
+                        <h2 id="restore-task-title" className="text-lg font-semibold">Restaurar tarefa</h2>
+                        <p className="mt-2 text-sm leading-5 text-muted-foreground">
+                            A coluna original foi excluída. Escolha uma coluna ativa para restaurar “{taskToRestore.title}”.
+                        </p>
+                        <label className="mt-5 block space-y-1.5 text-sm font-medium">
+                            <span>Coluna de destino</span>
+                            <select
+                                value={restoreTargetColumnId}
+                                onChange={(event) => setRestoreTargetColumnId(event.target.value)}
+                                disabled={isRestoringTask}
+                                className="select-control h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                            >
+                                {visibleColumns.map((column) => (
+                                    <option key={column.id} value={column.id}>{column.name}</option>
+                                ))}
+                            </select>
+                        </label>
+                        <p className="mt-4 text-xs text-muted-foreground">Os dados, etiquetas, responsáveis, comentários e estado de conclusão serão preservados.</p>
+                        <div className="mt-6 flex justify-end gap-2">
+                            <button type="button" onClick={() => setTaskToRestore(null)} disabled={isRestoringTask} className="rounded-md border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary disabled:opacity-50">Cancelar</button>
+                            <button type="button" onClick={() => void confirmRestoreArchivedTask()} disabled={isRestoringTask || !restoreTargetColumnId} className="rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">
+                                {isRestoringTask && <LoaderCircle size={15} className="mr-1 inline animate-spin" />}
+                                Restaurar tarefa
+                            </button>
+                        </div>
+                    </section>
+                </div>
+            )}            {pendingDelete && <div className="fixed inset-0 z-[70] grid place-items-center bg-black/65 p-4 backdrop-blur-sm"><section role="alertdialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl"><h2 className="text-lg font-semibold">Excluir {pendingDelete === "task" ? "tarefa" : "projeto"}?</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">{pendingDelete === "task" ? `A tarefa “${selectedTask?.title}” será removida. Você terá 7 segundos para desfazer.` : `O projeto “${selectedProject?.name}” e suas tarefas serão ocultados agora e excluídos permanentemente em 10 segundos. Use o botão Restaurar na notificação para cancelar.`}</p><div className="mt-6 flex justify-end gap-2"><button type="button" onClick={() => setPendingDelete(null)} className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary">Cancelar</button><button type="button" onClick={confirmDelete} className="rounded-lg bg-danger px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110">Excluir</button></div></section></div>}
             {columnToCompleteAll && completingColumn && (
                 <div className="fixed inset-0 z-[70] grid place-items-center bg-black/65 p-4 backdrop-blur-sm">
                     <section

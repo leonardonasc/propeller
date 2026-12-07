@@ -11,16 +11,20 @@ import {
 } from 'lucide-react';
 
 const iconByValue: Record<string, LucideIcon> = {
-  calendar: CalendarDays,
-  'circle-check': CircleCheck,
-  circle: Circle,
-  clock: Clock3,
-  flag: Flag,
-  layers: Layers,
-  list: List,
-  zap: Zap,
+  'icon-calendar': CalendarDays,
+  'icon-circle-check': CircleCheck,
+  'icon-circle': Circle,
+  'icon-clock': Clock3,
+  'icon-flag': Flag,
+  'icon-layers': Layers,
+  'icon-list': List,
+  'icon-zap': Zap,
 };
 
-export function getProjectColumnIcon(value?: string): LucideIcon {
-  return value ? iconByValue[value] ?? Circle : Circle;
+export function getProjectColumnIcon(id?: string): LucideIcon {
+  return id ? iconByValue[id] ?? Circle : Circle;
+}
+
+export function isLegacyProjectColumnIcon(id?: string): boolean {
+  return id !== undefined && Object.hasOwn(iconByValue, id);
 }

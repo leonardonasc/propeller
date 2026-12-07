@@ -255,6 +255,7 @@ export class TasksController {
       projectId,
       id,
       dto.archived,
+      dto.targetColumnId,
     );
   }
 

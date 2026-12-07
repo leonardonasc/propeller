@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
     createProjectSchema,
     projectColumnSchema,
@@ -52,7 +53,7 @@ export async function createProject(data: CreateProjectInput) {
 
 export async function createProjectColumn(
     projectId: string,
-    column: { name: string; iconOptionId: string; colorOptionId: string },
+    column: { name: string; iconOptionId?: string | null; colorOptionId: string },
 ): Promise<ProjectColumn> {
     const response = await fetch(`${API_BASE_PATH}/projects/${projectId}/columns`, {
         method: "POST",
@@ -81,7 +82,7 @@ export async function createProjectColumn(
 export async function renameProjectColumn(
     projectId: string,
     columnId: string,
-    column: { name: string; iconOptionId: string; colorOptionId: string },
+    column: { name: string; iconOptionId?: string | null; colorOptionId: string },
 ): Promise<ProjectColumn> {
     const response = await fetch(
         `${API_BASE_PATH}/projects/${projectId}/columns/${columnId}`,
@@ -147,12 +148,15 @@ export async function setProjectColumnArchived(
 export async function deleteProjectColumn(
     projectId: string,
     columnId: string,
-): Promise<ProjectColumn[]> {
+    options: { strategy?: "move" | "archive"; targetColumnId?: string; expectedTaskCount: number },
+): Promise<{ columns: ProjectColumn[]; affectedTaskCount: number; taskChanges: { id: string; status: string; position: number; archivedAt: Date | null; updatedAt: Date }[] }> {
     const response = await fetch(
         `${API_BASE_PATH}/projects/${projectId}/columns/${columnId}`,
         {
             method: "DELETE",
             credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(options),
         },
     );
 
@@ -168,7 +172,17 @@ export async function deleteProjectColumn(
         throw new Error(message);
     }
 
-    const result = projectColumnSchema.array().parse(await response.json());
+    const result = z.object({
+        columns: projectColumnSchema.array(),
+        affectedTaskCount: z.number().int().nonnegative(),
+        taskChanges: z.array(z.object({
+            id: z.string(),
+            status: z.string(),
+            position: z.number().int(),
+            archivedAt: z.coerce.date().nullable(),
+            updatedAt: z.coerce.date(),
+        })),
+    }).parse(await response.json());
     notifyProjectChanged(projectId);
     return result;
 }

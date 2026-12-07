@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import {
   CalendarDays,
@@ -8,14 +8,13 @@ import {
   FolderKanban,
   LayoutDashboard,
   LogOut,
-  Menu,
+  MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
   Settings,
   ShieldCheck,
   User,
-  X,
 } from "lucide-react";
 
 import { usePathname, useRouter } from "next/navigation";
@@ -29,6 +28,7 @@ import Link from "next/link";
 import { ThemePicker } from "./theme-picker";
 import { API_BASE_PATH } from "../app/src/services/api";
 import { UserAvatar } from "./user-avatar";
+import { NotificationCenter } from "./notification-center";
 
 const navigationItems = [
   {
@@ -69,12 +69,13 @@ const otherMenuItems = [
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "propeller.sidebar.collapsed";
 
-export function DashboardSidebar() {
+export function DashboardSidebar({ initialCollapsed = false }: { initialCollapsed?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
 
-  const [isOpen, setIsOpen] = useState(false);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(initialCollapsed);
+  const [hasUserToggledSidebar, setHasUserToggledSidebar] = useState(false);
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [userMenuPosition, setUserMenuPosition] = useState<{ left: number; top: number; width: number } | null>(null);
   const userMenuButtonRef = useRef<HTMLButtonElement>(null);
@@ -86,6 +87,15 @@ export function DashboardSidebar() {
   const userName = session?.user.name ?? "Meu perfil";
   const userPlan = session?.user.plan ?? "free";
   const isAdmin = session?.user.role === "admin";
+
+  useLayoutEffect(() => {
+    const stored = window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY);
+    if (stored === "true" || stored === "false") {
+      setIsSidebarCollapsed(stored === "true");
+      document.cookie = `${SIDEBAR_COLLAPSED_STORAGE_KEY}=${stored}; max-age=31536000; path=/; samesite=lax`;
+    }
+    document.getElementById("propeller-sidebar-bootstrap")?.remove();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -113,12 +123,6 @@ export function DashboardSidebar() {
     };
   }, []);
 
-  useEffect(() => {
-    setIsSidebarCollapsed(
-      window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === "true",
-    );
-  }, []);
-
   const handleLogout = async () => {
     if (isLoggingOut) return;
 
@@ -135,13 +139,14 @@ export function DashboardSidebar() {
   };
 
   const handleNavigation = (href: string) => {
-    setIsOpen(false);
     router.push(href);
   };
 
   const toggleSidebar = () => {
     const next = !isSidebarCollapsed;
     window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(next));
+    document.cookie = `${SIDEBAR_COLLAPSED_STORAGE_KEY}=${next}; max-age=31536000; path=/; samesite=lax`;
+    setHasUserToggledSidebar(true);
     setIsSidebarCollapsed(next);
   };
 
@@ -198,7 +203,7 @@ export function DashboardSidebar() {
       window.removeEventListener("resize", updateUserMenuPosition);
       resizeObserver.disconnect();
     };
-  }, [isSidebarCollapsed, isOpen, isUserMenuOpen, userMenuPosition]);
+  }, [isSidebarCollapsed, isUserMenuOpen, userMenuPosition]);
 
   useEffect(() => {
     if (!isUserMenuOpen) return;
@@ -240,35 +245,15 @@ export function DashboardSidebar() {
 
   return (
     <>
-      {/* Mobile menu */}
-      <button
-        type="button"
-        aria-label="Abrir menu"
-        onClick={() => setIsOpen(true)}
-        className="fixed left-4 top-4 z-10 grid size-9 place-items-center rounded-lg border border-border bg-card text-card-foreground shadow-lg shadow-black/10 transition hover:border-primary/40 hover:bg-primary/10 hover:text-primary md:hidden"
-      >
-        <Menu size={18} />
-      </button>
-
-      {/* Mobile backdrop */}
-      {isOpen && (
-        <button
-          type="button"
-          aria-label="Fechar menu"
-          onClick={() => setIsOpen(false)}
-          className="fixed inset-0 z-40 bg-black/60 md:hidden"
-        />
-      )}
-
       {/* Sidebar */}
       <aside
         className={[
-          "fixed inset-y-0 left-0 z-50 flex w-56 shrink-0 flex-col overflow-y-auto",
+          "fixed inset-y-0 left-0 z-50 hidden w-56 shrink-0 flex-col overflow-y-auto md:flex",
           "m-2 border border-border bg-[var(--sidebar-surface)] px-3 py-4 text-card-foreground md:m-0 md:overflow-x-hidden md:rounded-lg",
-          "transition-transform duration-300 ease-out md:transition-[width] md:duration-300 md:ease-in-out",
+          hasUserToggledSidebar ? "transition-transform duration-300 ease-out md:transition-[width] md:duration-300 md:ease-in-out" : "transition-none",
           "md:static md:translate-x-0",
           isSidebarCollapsed ? "md:w-14 md:px-0" : "md:w-56",
-          isOpen ? "translate-x-0" : "-translate-x-full",
+          "translate-x-0",
         ].join(" ")}
       >
         {/* Top */}
@@ -312,16 +297,6 @@ export function DashboardSidebar() {
             )}
           </button>
 
-          {/* Close */}
-          <button
-            type="button"
-            aria-label="Fechar menu"
-            onClick={() => setIsOpen(false)}
-            className="absolute right-4 top-6 grid size-8 place-items-center rounded-md text-muted-foreground transition hover:bg-secondary hover:text-foreground md:hidden"
-          >
-            <X size={18} />
-          </button>
-
           {/* New project */}
         </div>
 
@@ -347,7 +322,7 @@ export function DashboardSidebar() {
                     "group flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] transition",
                     isSidebarCollapsed ? "md:mx-auto md:h-10 md:w-10 md:justify-center md:rounded-md md:px-0 md:py-0" : "",
                     isActive
-                      ? "bg-secondary font-medium text-foreground hover:bg-accent"
+                      ? "bg-primary/10 font-medium text-foreground hover:bg-primary/15"
                       : "text-muted-foreground hover:bg-secondary hover:text-foreground",
                     disabled
                       ? "cursor-not-allowed opacity-50"
@@ -404,7 +379,7 @@ export function DashboardSidebar() {
                   aria-label={label}
                   aria-current={isActive ? "page" : undefined}
                   title={isSidebarCollapsed ? label : undefined}
-                  className={`group flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] transition ${isSidebarCollapsed ? "md:mx-auto md:h-10 md:w-10 md:justify-center md:px-0 md:py-0" : ""} ${isActive ? "bg-secondary font-medium text-foreground hover:bg-accent" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
+                  className={`group flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] transition ${isSidebarCollapsed ? "md:mx-auto md:h-10 md:w-10 md:justify-center md:px-0 md:py-0" : ""} ${isActive ? "bg-primary/10 font-medium text-foreground hover:bg-primary/15" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
                 >
                   <Icon size={16} className={isActive ? "text-primary" : "text-muted-foreground transition group-hover:text-foreground"} />
                   <span className={isSidebarCollapsed ? "md:hidden" : ""}>{label}</span>
@@ -417,7 +392,7 @@ export function DashboardSidebar() {
                 onClick={() => handleNavigation("/admin")}
                 aria-label="Administração"
                 title={isSidebarCollapsed ? "Administração" : undefined}
-                className={`group flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] transition ${isSidebarCollapsed ? "md:mx-auto md:h-10 md:w-10 md:justify-center md:px-0 md:py-0" : ""} ${pathname.startsWith("/admin") ? "bg-secondary font-medium text-foreground hover:bg-accent" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
+                className={`group flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] transition ${isSidebarCollapsed ? "md:mx-auto md:h-10 md:w-10 md:justify-center md:px-0 md:py-0" : ""} ${pathname.startsWith("/admin") ? "bg-primary/10 font-medium text-foreground hover:bg-primary/15" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
               >
                 <ShieldCheck size={16} className={pathname.startsWith("/admin") ? "text-primary" : "text-muted-foreground transition group-hover:text-foreground"} />
                 <span className={isSidebarCollapsed ? "md:hidden" : ""}>Administração</span>
@@ -472,6 +447,25 @@ export function DashboardSidebar() {
           </div>
         </div>
       </aside>
+
+      <nav aria-label="Navegação móvel" className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 overflow-x-clip rounded-xl border border-border bg-card/95 px-2 py-1.5 shadow-[0_-8px_24px_rgb(0_0_0/0.08)] backdrop-blur md:hidden">
+        <div className="grid w-full grid-cols-5 items-center">
+          {navigationItems.filter(({ href }) => ["/dashboard", "/projects", "/calendar"].includes(href)).map(({ label, href, icon: Icon }) => {
+            const active = pathname === href || (href === "/projects" && pathname.startsWith("/projects/"));
+            return <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-md text-[10px] transition ${active ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>
+              <Icon size={17} aria-hidden="true" /><span>{label === "Visão geral" ? "Início" : label}</span>
+            </Link>;
+          })}
+          <div className="flex justify-center"><NotificationCenter compact /></div>
+          <div className="relative flex justify-center">
+            {isMoreOpen && <div className="absolute bottom-full right-0 mb-2 w-48 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-xl">
+              {[...otherMenuItems, ...(isAdmin ? [{ label: "Administração", href: "/admin", icon: ShieldCheck }] : [])].map(({ label, href, icon: Icon }) => <Link key={href} href={href} onClick={() => setIsMoreOpen(false)} className="flex items-center gap-2 rounded-md px-2.5 py-2 text-sm text-muted-foreground hover:bg-secondary hover:text-foreground"><Icon size={16} />{label}</Link>)}
+              <Link href="/settings" aria-disabled="true" onClick={(event) => event.preventDefault()} className="flex items-center gap-2 rounded-md px-2.5 py-2 text-sm text-muted-foreground/50"><Settings size={16} />Configurações</Link>
+            </div>}
+            <button type="button" aria-expanded={isMoreOpen} onClick={() => setIsMoreOpen((open) => !open)} className={`flex min-h-11 min-w-12 flex-col items-center justify-center gap-0.5 rounded-md text-[10px] transition ${isMoreOpen ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}><MoreHorizontal size={17} /><span>Mais</span></button>
+          </div>
+        </div>
+      </nav>
     </>
   );
 }

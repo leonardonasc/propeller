@@ -360,31 +360,107 @@ export class TasksService {
     projectId: string,
     id: string,
     archived: unknown,
+    targetColumnId?: string,
   ) {
     if (typeof archived !== 'boolean') {
       throw new BadRequestException('O estado de arquivamento é inválido.');
     }
 
     await this.ensureProjectAccess(userId, projectId);
-
-    const [task] = await this.db
-      .update(schema.tasks)
-      .set({
-        archivedAt: archived ? new Date() : null,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(eq(schema.tasks.id, id), eq(schema.tasks.projectId, projectId)),
-      )
-      .returning();
-
-    if (!task) {
-      throw new NotFoundException('Tarefa não encontrada.');
+    if (archived) {
+      const [task] = await this.db
+        .update(schema.tasks)
+        .set({ archivedAt: new Date(), updatedAt: new Date() })
+        .where(
+          and(eq(schema.tasks.id, id), eq(schema.tasks.projectId, projectId)),
+        )
+        .returning();
+      if (!task) throw new NotFoundException('Tarefa não encontrada.');
+      return { ...task, labels: await this.findTaskLabels(task.id) };
     }
 
-    return { ...task, labels: await this.findTaskLabels(task.id) };
-  }
+    const restoredTask = await this.db.transaction(
+      async (tx) => {
+        const [lockedProject] = await tx
+          .select({ id: schema.projects.id, columns: schema.projects.columns })
+          .from(schema.projects)
+          .where(
+            and(
+              eq(schema.projects.id, projectId),
+              isNull(schema.projects.deletedAt),
+            ),
+          )
+          .for('share');
+        if (!lockedProject)
+          throw new NotFoundException('Projeto não encontrado.');
 
+        const [task] = await tx
+          .select()
+          .from(schema.tasks)
+          .where(
+            and(eq(schema.tasks.id, id), eq(schema.tasks.projectId, projectId)),
+          )
+          .for('update');
+        if (!task) throw new NotFoundException('Tarefa não encontrada.');
+
+        const currentColumnIsActive = lockedProject.columns.some(
+          (column) => column.id === task.status && !column.archivedAt,
+        );
+        const targetColumn = targetColumnId
+          ? lockedProject.columns.find(
+              (column) => column.id === targetColumnId && !column.archivedAt,
+            )
+          : currentColumnIsActive
+            ? lockedProject.columns.find((column) => column.id === task.status)
+            : undefined;
+        if (!targetColumn) {
+          throw new BadRequestException(
+            'Selecione uma coluna ativa para restaurar esta tarefa.',
+          );
+        }
+
+        let position = task.position;
+        if (targetColumn.id !== task.status) {
+          const destinationTasks = await tx
+            .select({ position: schema.tasks.position })
+            .from(schema.tasks)
+            .where(
+              and(
+                eq(schema.tasks.projectId, projectId),
+                eq(schema.tasks.status, targetColumn.id),
+                isNull(schema.tasks.archivedAt),
+              ),
+            )
+            .orderBy(asc(schema.tasks.position))
+            .for('update');
+          position =
+            Math.max(-1, ...destinationTasks.map((item) => item.position)) + 1;
+        }
+
+        const now = new Date();
+        const [restoredTask] = await tx
+          .update(schema.tasks)
+          .set({
+            status: targetColumn.id,
+            position,
+            archivedAt: null,
+            updatedAt: now,
+          })
+          .where(
+            and(eq(schema.tasks.id, id), eq(schema.tasks.projectId, projectId)),
+          )
+          .returning();
+        if (!restoredTask)
+          throw new NotFoundException('Tarefa não encontrada.');
+        return restoredTask;
+      },
+      { isolationLevel: 'serializable' },
+    );
+    return {
+      ...restoredTask,
+      labels: await this.findTaskLabels(restoredTask.id),
+    };
+  }
   async archiveColumnTasks(
     userId: string,
     projectId: string,

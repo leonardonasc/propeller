@@ -8,11 +8,11 @@ export class ProjectColumnDto {
   @MaxLength(40)
   name: string;
 
-  @ApiPropertyOptional({ example: 'icon-clock' })
+  @ApiPropertyOptional({ example: 'icon-clock', nullable: true })
   @IsOptional()
   @IsString()
   @MaxLength(80)
-  iconOptionId?: string;
+  iconOptionId?: string | null;
 
   @ApiPropertyOptional({ example: 'color-blue' })
   @IsOptional()

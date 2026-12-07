@@ -28,6 +28,7 @@ import {
 
 import { CreateProjectDto } from './dto/create-project.dto.js';
 import { ProjectColumnDto } from './dto/project-column.dto.js';
+import { DeleteProjectColumnDto } from './dto/delete-project-column.dto.js';
 import {
   CreateProjectLabelDto,
   UpdateProjectLabelDto,
@@ -36,6 +37,7 @@ import { UpdateProjectDto } from './dto/update-project.dto.js';
 import { attachTaskLabels } from '../tasks/task-labels.js';
 import { DATABASE_CONNECTION } from '../database/database-connection.js';
 import * as schema from '../database/schema/index.js';
+import { isProjectColumnIconId } from 'project-column-icons';
 import { canCreateCustomColumn, canCreateProject } from './project-limits.js';
 
 @Injectable()
@@ -131,8 +133,8 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
     return this.db
       .select()
       .from(schema.projectColumnOptions)
+      .where(eq(schema.projectColumnOptions.kind, 'color'))
       .orderBy(
-        asc(schema.projectColumnOptions.kind),
         asc(schema.projectColumnOptions.position),
         asc(schema.projectColumnOptions.id),
       );
@@ -739,29 +741,28 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
           ),
         );
 
-      const activeOptions = await tx
+      const activeColors = await tx
         .select()
         .from(schema.projectColumnOptions)
-        .where(eq(schema.projectColumnOptions.enabled, true))
+        .where(
+          and(
+            eq(schema.projectColumnOptions.kind, 'color'),
+            eq(schema.projectColumnOptions.enabled, true),
+          ),
+        )
         .for('share');
-      const resolveDefaultOption = (
-        kind: 'icon' | 'color',
-        preferredId: string | undefined,
-      ) =>
-        activeOptions.find(
-          (option) => option.kind === kind && option.id === preferredId,
-        ) ?? activeOptions.find((option) => option.kind === kind);
+      const resolveDefaultColor = (preferredId: string | undefined) =>
+        activeColors.find((option) => option.id === preferredId) ??
+        activeColors[0];
       const columns = schema.DEFAULT_PROJECT_COLUMNS.map((column) => {
-        const iconOption = resolveDefaultOption('icon', column.iconOptionId);
-        const colorOption = resolveDefaultOption('color', column.colorOptionId);
-        if (!iconOption || !colorOption) {
+        const colorOption = resolveDefaultColor(column.colorOptionId);
+        if (!colorOption) {
           throw new ConflictException(
             'Não há opções ativas de ícone e cor para criar o projeto.',
           );
         }
         return {
           ...column,
-          iconOptionId: iconOption.id,
           colorOptionId: colorOption.id,
         };
       });
@@ -997,17 +998,18 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
         );
       }
 
-      const activeOptions = await tx
+      const activeColors = await tx
         .select()
         .from(schema.projectColumnOptions)
-        .where(eq(schema.projectColumnOptions.enabled, true))
+        .where(
+          and(
+            eq(schema.projectColumnOptions.kind, 'color'),
+            eq(schema.projectColumnOptions.enabled, true),
+          ),
+        )
         .for('share');
-      const resolveOption = (kind: 'icon' | 'color', requestedId?: string) => {
-        const option = activeOptions.find(
-          (item) =>
-            item.kind === kind &&
-            (requestedId === undefined || item.id === requestedId),
-        );
+      const resolveColor = (requestedId?: string) => {
+        const option = activeColors.find((item) => item.id === requestedId);
         if (!option) {
           throw new BadRequestException(
             requestedId
@@ -1018,13 +1020,22 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
         return option.id;
       };
 
+      if (
+        dto.iconOptionId != null &&
+        !isProjectColumnIconId(dto.iconOptionId)
+      ) {
+        throw new BadRequestException('O Ã­cone selecionado nÃ£o Ã© vÃ¡lido.');
+      }
+
       const column = {
         id: crypto.randomUUID(),
         name,
         position: project.columns.length,
         isCustom: true,
-        iconOptionId: resolveOption('icon', dto.iconOptionId),
-        colorOptionId: resolveOption('color', dto.colorOptionId),
+        ...(dto.iconOptionId === null
+          ? {}
+          : { iconOptionId: dto.iconOptionId ?? 'icon-circle' }),
+        colorOptionId: resolveColor(dto.colorOptionId),
       };
       await tx
         .update(schema.projects)
@@ -1073,15 +1084,17 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
         throw new NotFoundException('Coluna não encontrada.');
       }
 
-      const activeOptions =
-        dto.iconOptionId !== undefined ||
-        dto.colorOptionId !== undefined ||
-        !column.iconOptionId ||
-        !column.colorOptionId
+      const activeColors =
+        dto.colorOptionId !== undefined || !column.colorOptionId
           ? await tx
               .select()
               .from(schema.projectColumnOptions)
-              .where(eq(schema.projectColumnOptions.enabled, true))
+              .where(
+                and(
+                  eq(schema.projectColumnOptions.kind, 'color'),
+                  eq(schema.projectColumnOptions.enabled, true),
+                ),
+              )
               .for('share')
           : [];
       const resolveOption = (
@@ -1091,7 +1104,7 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
       ) => {
         if (requestedId !== undefined) {
           if (requestedId === currentId && currentId) return currentId;
-          const option = activeOptions.find(
+          const option = activeColors.find(
             (item) => item.kind === kind && item.id === requestedId,
           );
           if (!option) {
@@ -1102,7 +1115,7 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
           return option.id;
         }
         if (currentId) return currentId;
-        const option = activeOptions.find((item) => item.kind === kind);
+        const option = activeColors.find((item) => item.kind === kind);
         if (!option) {
           throw new BadRequestException(
             'Não há opções de coluna disponíveis para este tipo.',
@@ -1110,14 +1123,19 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
         }
         return option.id;
       };
+      let iconOptionId = column.iconOptionId;
+      if (dto.iconOptionId === null) {
+        iconOptionId = undefined;
+      } else if (dto.iconOptionId !== undefined) {
+        if (!isProjectColumnIconId(dto.iconOptionId)) {
+          throw new BadRequestException('Invalid column icon.');
+        }
+        iconOptionId = dto.iconOptionId;
+      }
       const renamedColumn = {
         ...column,
         name,
-        iconOptionId: resolveOption(
-          'icon',
-          dto.iconOptionId,
-          column.iconOptionId,
-        ),
+        iconOptionId,
         colorOptionId: resolveOption(
           'color',
           dto.colorOptionId,
@@ -1138,59 +1156,179 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async deleteColumn(userId: string, projectId: string, columnId: string) {
-    return this.db.transaction(async (tx) => {
-      const [project] = await tx
-        .select({ id: schema.projects.id, columns: schema.projects.columns })
-        .from(schema.projects)
-        .where(
-          and(
-            eq(schema.projects.id, projectId),
-            eq(schema.projects.userId, userId),
-            isNull(schema.projects.deletedAt),
-          ),
-        )
-        .for('update');
+  async deleteColumn(
+    userId: string,
+    projectId: string,
+    columnId: string,
+    dto: DeleteProjectColumnDto = {},
+  ) {
+    try {
+      return await this.db.transaction(
+        async (tx) => {
+          const [project] = await tx
+            .select({
+              id: schema.projects.id,
+              columns: schema.projects.columns,
+            })
+            .from(schema.projects)
+            .where(
+              and(
+                eq(schema.projects.id, projectId),
+                eq(schema.projects.userId, userId),
+                isNull(schema.projects.deletedAt),
+              ),
+            )
+            .for('update');
+          if (!project) throw new NotFoundException('Projeto não encontrado.');
 
-      if (!project) {
-        throw new NotFoundException('Projeto não encontrado.');
-      }
+          const column = project.columns.find((item) => item.id === columnId);
+          if (!column || !column.isCustom) {
+            throw new NotFoundException('Coluna personalizada não encontrada.');
+          }
+          const activeColumns = project.columns.filter(
+            (item) => !item.archivedAt,
+          );
+          if (!column.archivedAt && activeColumns.length <= 1) {
+            throw new ConflictException(
+              'O projeto precisa manter ao menos uma coluna ativa.',
+            );
+          }
 
-      const column = project.columns.find((item) => item.id === columnId);
-      if (!column || !column.isCustom) {
-        throw new NotFoundException('Coluna personalizada não encontrada.');
-      }
+          const sourceTasks = await tx
+            .select({ id: schema.tasks.id, position: schema.tasks.position })
+            .from(schema.tasks)
+            .where(
+              and(
+                eq(schema.tasks.projectId, projectId),
+                eq(schema.tasks.status, columnId),
+                isNull(schema.tasks.archivedAt),
+              ),
+            )
+            .orderBy(
+              asc(schema.tasks.position),
+              asc(schema.tasks.createdAt),
+              asc(schema.tasks.id),
+            )
+            .for('update');
 
-      const [task] = await tx
-        .select({ id: schema.tasks.id })
-        .from(schema.tasks)
-        .where(
-          and(
-            eq(schema.tasks.projectId, projectId),
-            eq(schema.tasks.status, columnId),
-          ),
-        )
-        .limit(1);
+          if (
+            dto.expectedTaskCount !== undefined &&
+            dto.expectedTaskCount !== sourceTasks.length
+          ) {
+            throw new ConflictException(
+              'A quantidade de tarefas mudou. Atualize o quadro e tente novamente.',
+            );
+          }
+          if (sourceTasks.length > 0 && !dto.strategy) {
+            throw new ConflictException(
+              'Escolha mover ou arquivar as tarefas antes de excluir esta coluna.',
+            );
+          }
+          if (dto.strategy && dto.expectedTaskCount === undefined) {
+            throw new BadRequestException(
+              'A quantidade de tarefas esperada é obrigatória.',
+            );
+          }
 
-      if (task) {
+          const taskChanges: {
+            id: string;
+            status: string;
+            position: number;
+            archivedAt: Date | null;
+            updatedAt: Date;
+          }[] = [];
+          const now = new Date();
+
+          if (dto.strategy === 'move') {
+            const targetColumn = project.columns.find(
+              (item) => item.id === dto.targetColumnId && !item.archivedAt,
+            );
+            if (!targetColumn || targetColumn.id === columnId) {
+              throw new BadRequestException(
+                'Selecione outra coluna ativa deste projeto como destino.',
+              );
+            }
+            const destinationTasks = await tx
+              .select({ position: schema.tasks.position })
+              .from(schema.tasks)
+              .where(
+                and(
+                  eq(schema.tasks.projectId, projectId),
+                  eq(schema.tasks.status, targetColumn.id),
+                  isNull(schema.tasks.archivedAt),
+                ),
+              )
+              .orderBy(asc(schema.tasks.position))
+              .for('update');
+            const firstPosition =
+              Math.max(
+                -1,
+                ...destinationTasks.map(({ position }) => position),
+              ) + 1;
+
+            for (const [index, task] of sourceTasks.entries()) {
+              const position = firstPosition + index;
+              await tx
+                .update(schema.tasks)
+                .set({ status: targetColumn.id, position, updatedAt: now })
+                .where(eq(schema.tasks.id, task.id));
+              taskChanges.push({
+                id: task.id,
+                status: targetColumn.id,
+                position,
+                archivedAt: null,
+                updatedAt: now,
+              });
+            }
+          } else if (dto.strategy === 'archive' && sourceTasks.length) {
+            const archivedTasks = await tx
+              .update(schema.tasks)
+              .set({ archivedAt: now, updatedAt: now })
+              .where(
+                inArray(
+                  schema.tasks.id,
+                  sourceTasks.map(({ id }) => id),
+                ),
+              )
+              .returning({
+                id: schema.tasks.id,
+                status: schema.tasks.status,
+                position: schema.tasks.position,
+                archivedAt: schema.tasks.archivedAt,
+                updatedAt: schema.tasks.updatedAt,
+              });
+            taskChanges.push(...archivedTasks);
+          }
+
+          const columns = project.columns
+            .filter((item) => item.id !== columnId)
+            .map((item, position) => ({ ...item, position }));
+          await tx
+            .update(schema.projects)
+            .set({ columns, updatedAt: now })
+            .where(eq(schema.projects.id, projectId));
+
+          return {
+            columns,
+            affectedTaskCount: sourceTasks.length,
+            taskChanges,
+          };
+        },
+        { isolationLevel: 'serializable' },
+      );
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? (error as { code?: unknown }).code
+          : undefined;
+      if (code === '40001' || code === '40P01') {
         throw new ConflictException(
-          'Mova as tarefas para outra coluna antes de excluir esta coluna.',
+          'O projeto mudou durante a operação. Atualize o quadro e tente novamente.',
         );
       }
-
-      const columns = project.columns
-        .filter((item) => item.id !== columnId)
-        .map((item, position) => ({ ...item, position }));
-
-      await tx
-        .update(schema.projects)
-        .set({ columns, updatedAt: new Date() })
-        .where(eq(schema.projects.id, projectId));
-
-      return columns;
-    });
+      throw error;
+    }
   }
-
   async reorderColumns(userId: string, projectId: string, ids: string[]) {
     return this.db.transaction(async (tx) => {
       const [project] = await tx

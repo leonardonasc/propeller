@@ -259,6 +259,9 @@
 }
 
 :root {
+  --theme-swatch-light: #fafafb;
+  --theme-swatch-graphite: #202124;
+  --theme-swatch-midnight: #080d1a;
   --font-body: Inter;
   --workspace-outer: #0d0e10;
   --sidebar-surface: #141517;
@@ -499,19 +502,24 @@ a {
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 4px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--background);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border);
+  background: color-mix(in srgb, var(--muted-foreground) 38%, transparent);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--muted-foreground);
+  background: color-mix(in srgb, var(--muted-foreground) 62%, transparent);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted-foreground) 48%, transparent) transparent;
 }

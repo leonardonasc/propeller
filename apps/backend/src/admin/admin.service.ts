@@ -198,56 +198,51 @@ export class AdminService {
     }
   }
 
-  async listProjectColumnOptions() {
-    return this.db
-      .select()
-      .from(schema.projectColumnOptions)
-      .orderBy(
-        asc(schema.projectColumnOptions.kind),
-        asc(schema.projectColumnOptions.position),
-        asc(schema.projectColumnOptions.id),
-      );
-  }
-
-  async updateProjectColumnOption(id: string, enabled: unknown) {
+  async updateProjectColumnColor(id: string, enabled: unknown) {
     if (typeof enabled !== 'boolean') {
-      throw new BadRequestException('Informe se a opção deve estar ativa.');
+      throw new BadRequestException('Informe se a cor deve estar ativa.');
     }
 
     return this.db.transaction(async (tx) => {
-      const [existing] = await tx
-        .select({ kind: schema.projectColumnOptions.kind })
-        .from(schema.projectColumnOptions)
-        .where(eq(schema.projectColumnOptions.id, id))
-        .limit(1);
-      if (!existing) {
-        throw new NotFoundException('Opção de coluna não encontrada.');
-      }
-
-      const options = await tx
+      const [option] = await tx
         .select()
         .from(schema.projectColumnOptions)
-        .where(eq(schema.projectColumnOptions.kind, existing.kind))
+        .where(
+          and(
+            eq(schema.projectColumnOptions.id, id),
+            eq(schema.projectColumnOptions.kind, 'color'),
+          ),
+        )
+        .limit(1);
+      if (!option) {
+        throw new NotFoundException('Cor de coluna nÃ£o encontrada.');
+      }
+
+      const colors = await tx
+        .select()
+        .from(schema.projectColumnOptions)
+        .where(eq(schema.projectColumnOptions.kind, 'color'))
         .orderBy(asc(schema.projectColumnOptions.id))
         .for('update');
-      const option = options.find((item) => item.id === id);
-      if (!option) {
-        throw new NotFoundException('Opção de coluna não encontrada.');
-      }
       if (
         !enabled &&
         option.enabled &&
-        options.filter((item) => item.enabled).length === 1
+        colors.filter((color) => color.enabled).length === 1
       ) {
         throw new BadRequestException(
-          'Mantenha ao menos uma opção disponível para este tipo.',
+          'Mantenha ao menos uma cor disponÃ­vel para as colunas.',
         );
       }
 
       const [updated] = await tx
         .update(schema.projectColumnOptions)
         .set({ enabled, updatedAt: new Date() })
-        .where(eq(schema.projectColumnOptions.id, id))
+        .where(
+          and(
+            eq(schema.projectColumnOptions.id, id),
+            eq(schema.projectColumnOptions.kind, 'color'),
+          ),
+        )
         .returning();
       return updated;
     });

@@ -42,7 +42,21 @@ describe('TasksService task validation and activity tracking', () => {
         from: (table: unknown) => ({
           where: () => ({
             for: () =>
-              Promise.resolve(table === schema.tasks ? [existingTask] : []),
+              Promise.resolve(
+                table === schema.tasks
+                  ? [existingTask]
+                  : table === schema.projects
+                    ? [
+                        {
+                          id: 'project',
+                          columns: [
+                            { id: 'todo', name: 'A fazer' },
+                            { id: 'in_progress', name: 'Em andamento' },
+                          ],
+                        },
+                      ]
+                    : [],
+              ),
             then: (
               resolve: (value: unknown[]) => unknown,
               reject: (reason: unknown) => unknown,
@@ -94,6 +108,9 @@ describe('TasksService task validation and activity tracking', () => {
       }),
     };
     const database = {
+      select: () => ({
+        from: () => ({ where: () => Promise.resolve([]) }),
+      }),
       query: {
         projects: {
           findFirst: () =>
@@ -457,5 +474,122 @@ describe('TasksService task validation and activity tracking', () => {
 
     expect(updatedValues()).toMatchObject({ description: 'Updated' });
     expect(updatedValues()).not.toHaveProperty('expectedUpdatedAt');
+  });
+});
+
+describe('TasksService.setArchived restore destination', () => {
+  function createRestoreService(taskStatus: string) {
+    const completedAt = new Date('2026-02-01T10:00:00.000Z');
+    const activeColumns: schema.ProjectColumn[] = [
+      { id: 'todo', name: 'A fazer', position: 0, isCustom: false },
+    ];
+    const task = {
+      id: 'archived-task',
+      projectId: 'project',
+      status: taskStatus,
+      position: 7,
+      completedAt,
+      archivedAt: new Date('2026-03-01T00:00:00.000Z'),
+    };
+    let updateValues: Record<string, unknown> | undefined;
+    let transactionOptions: unknown;
+    let taskSelects = 0;
+    const transaction = {
+      select: () => {
+        let table: unknown;
+        const builder = {
+          from: (selected: unknown) => {
+            table = selected;
+            return builder;
+          },
+          where: () => builder,
+          orderBy: () => builder,
+          for: () => {
+            if (table === schema.projects) {
+              return Promise.resolve([
+                { id: 'project', columns: activeColumns },
+              ]);
+            }
+            taskSelects += 1;
+            return Promise.resolve(taskSelects === 1 ? [task] : []);
+          },
+        };
+        return builder;
+      },
+      update: () => ({
+        set: (values: Record<string, unknown>) => {
+          updateValues = values;
+          return {
+            where: () => ({
+              returning: () => Promise.resolve([{ ...task, ...values }]),
+            }),
+          };
+        },
+      }),
+    };
+    const database = {
+      select: () => ({
+        from: () => ({ where: () => Promise.resolve([]) }),
+      }),
+      query: {
+        projects: {
+          findFirst: () =>
+            Promise.resolve({
+              id: 'project',
+              userId: 'owner',
+              columns: activeColumns,
+            }),
+        },
+        taskLabels: { findMany: () => Promise.resolve([]) },
+      },
+      transaction: async (
+        callback: (tx: typeof transaction) => Promise<unknown>,
+        options?: unknown,
+      ) => {
+        transactionOptions = options;
+        return callback(transaction);
+      },
+    };
+
+    return {
+      service: new TasksService(
+        database as unknown as NodePgDatabase<typeof schema>,
+      ),
+      updateValues: () => updateValues,
+      transactionOptions: () => transactionOptions,
+      task,
+    };
+  }
+
+  it('restores an archived task from a deleted column into the selected active column', async () => {
+    const { service, updateValues, transactionOptions, task } =
+      createRestoreService('deleted-column');
+
+    const restored = await service.setArchived(
+      'owner',
+      'project',
+      task.id,
+      false,
+      'todo',
+    );
+
+    expect(updateValues()).toMatchObject({
+      status: 'todo',
+      position: 0,
+      archivedAt: null,
+    });
+    expect(updateValues()).not.toHaveProperty('completedAt');
+    expect(restored.completedAt).toEqual(task.completedAt);
+    expect(transactionOptions()).toEqual({ isolationLevel: 'serializable' });
+  });
+
+  it('requires a valid active destination when the original column is gone', async () => {
+    const { service, updateValues, task } =
+      createRestoreService('deleted-column');
+
+    await expect(
+      service.setArchived('owner', 'project', task.id, false, 'missing'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(updateValues()).toBeUndefined();
   });
 });

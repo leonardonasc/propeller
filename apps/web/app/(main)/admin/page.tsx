@@ -40,7 +40,7 @@ const inputClass = "h-10 w-full rounded-lg border border-input bg-background px-
 
 export default function AdminPage() {
   const router = useRouter();
-  const [tab, setTab] = useState<"users" | "roadmap" | "changelog" | "notifications" | "column-options">("users");
+  const [tab, setTab] = useState<"users" | "roadmap" | "changelog" | "notifications" | "column-colors">("users");
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [totalUsers, setTotalUsers] = useState(0);
   const [page, setPage] = useState(1);
@@ -232,7 +232,7 @@ export default function AdminPage() {
     { id: "roadmap" as const, label: "Roadmap", icon: ShieldCheck },
     { id: "changelog" as const, label: "Changelog", icon: FileText },
     { id: "notifications" as const, label: "Notificações", icon: Bell },
-    { id: "column-options" as const, label: "Opções de colunas", icon: Settings2 },
+    { id: "column-colors" as const, label: "Cores das colunas", icon: Settings2 },
   ], []);
 
   return (
@@ -267,7 +267,7 @@ export default function AdminPage() {
         </section>
       ) : tab === "changelog" ? (
         <ChangelogManager />
-      ) : tab === "column-options" ? (
+      ) : tab === "column-colors" ? (
         <ProjectColumnOptionsManager />
       ) : (
         <section className="max-w-2xl rounded-2xl border border-border bg-card p-5 sm:p-7">

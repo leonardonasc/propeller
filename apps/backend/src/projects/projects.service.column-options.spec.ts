@@ -43,7 +43,12 @@ describe('ProjectsService column options', () => {
   function createService({
     projectOwned = true,
     columns = [],
-  }: { projectOwned?: boolean; columns?: schema.ProjectColumn[] } = {}) {
+    optionRows = activeOptions,
+  }: {
+    projectOwned?: boolean;
+    columns?: schema.ProjectColumn[];
+    optionRows?: typeof activeOptions;
+  } = {}) {
     let savedColumns: schema.ProjectColumn[] | undefined;
     const transaction = {
       select: () => ({
@@ -60,7 +65,12 @@ describe('ProjectsService column options', () => {
                   ),
               };
             }
-            return { for: () => Promise.resolve(activeOptions) };
+            return {
+              for: () =>
+                Promise.resolve(
+                  optionRows.filter((option) => option.kind === 'color'),
+                ),
+            };
           },
         }),
       }),
@@ -100,7 +110,7 @@ describe('ProjectsService column options', () => {
     expect(savedColumns()).toEqual([column]);
   });
 
-  it('uses currently enabled catalog entries for default project columns', async () => {
+  it('keeps default icons and uses an enabled color for default columns', async () => {
     const enabledOptions = [activeOptions[1], activeOptions[3]];
     let insertedProject: Record<string, unknown> | undefined;
     const transaction = {
@@ -113,7 +123,12 @@ describe('ProjectsService column options', () => {
             if (table === schema.projects) {
               return Promise.resolve([{ position: 5 }]);
             }
-            return { for: () => Promise.resolve(enabledOptions) };
+            return {
+              for: () =>
+                Promise.resolve(
+                  enabledOptions.filter((option) => option.kind === 'color'),
+                ),
+            };
           },
         }),
       }),
@@ -139,17 +154,17 @@ describe('ProjectsService column options', () => {
 
     expect(columns).toHaveLength(2);
     expect(columns.some((column) => column.id === 'completed')).toBe(false);
+    expect(columns.map((column) => column.iconOptionId)).toEqual([
+      'icon-list',
+      'icon-clock',
+    ]);
     expect(
-      columns.every(
-        (column) =>
-          column.iconOptionId === 'icon-clock' &&
-          column.colorOptionId === 'color-blue',
-      ),
+      columns.every((column) => column.colorOptionId === 'color-blue'),
     ).toBe(true);
     expect(insertedProject).toMatchObject({ position: 6, columns });
   });
 
-  it('rejects options that are not enabled in the global catalog', async () => {
+  it('rejects icon IDs that are not in the icon registry', async () => {
     const { service } = createService();
 
     await expect(
@@ -161,28 +176,69 @@ describe('ProjectsService column options', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('accepts a registered icon without a global icon option row', async () => {
+    const disabledIcons = activeOptions.map((option) =>
+      option.kind === 'icon' ? { ...option, enabled: false } : option,
+    );
+    const { service } = createService({ optionRows: disabledIcons });
+
+    await expect(
+      service.createColumn('owner', 'project', {
+        name: 'Review',
+        iconOptionId: 'icon-rocket',
+        colorOptionId: 'color-blue',
+      }),
+    ).resolves.toMatchObject({ iconOptionId: 'icon-rocket' });
+  });
+
   it('preserves a disabled option already assigned to a legacy column', async () => {
     const column: schema.ProjectColumn = {
       id: 'custom',
       name: 'Revisão',
       position: 0,
       isCustom: true,
-      iconOptionId: 'icon-disabled',
+      iconOptionId: 'icon-clock',
       colorOptionId: 'color-disabled',
     };
-    const { service } = createService({ columns: [column] });
+    const disabledIcons = activeOptions.map((option) =>
+      option.id === 'icon-clock' ? { ...option, enabled: false } : option,
+    );
+    const { service } = createService({
+      columns: [column],
+      optionRows: disabledIcons,
+    });
 
     await expect(
       service.renameColumn('owner', 'project', 'custom', {
         name: 'Revisão atualizada',
-        iconOptionId: 'icon-disabled',
+        iconOptionId: 'icon-clock',
         colorOptionId: 'color-disabled',
       }),
     ).resolves.toMatchObject({
       name: 'Revisão atualizada',
-      iconOptionId: 'icon-disabled',
+      iconOptionId: 'icon-clock',
       colorOptionId: 'color-disabled',
     });
+  });
+
+  it('allows removing an icon from one column', async () => {
+    const column: schema.ProjectColumn = {
+      id: 'custom',
+      name: 'Review',
+      position: 0,
+      isCustom: true,
+      iconOptionId: 'icon-clock',
+      colorOptionId: 'color-blue',
+    };
+    const { service } = createService({ columns: [column] });
+
+    const updated = await service.renameColumn('owner', 'project', 'custom', {
+      name: 'Review',
+      iconOptionId: null,
+      colorOptionId: 'color-blue',
+    });
+
+    expect(updated.iconOptionId).toBeUndefined();
   });
 
   it('does not allow modifying columns of another user’s project', async () => {
