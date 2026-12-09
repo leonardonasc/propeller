@@ -248,6 +248,7 @@ export default function TaskCard({
                         {new Date(task.dueDate).toLocaleDateString("pt-BR", {
                             day: "numeric",
                             month: "short",
+                            timeZone: "America/Sao_Paulo",
                         })}
                     </time>
                 ) : (

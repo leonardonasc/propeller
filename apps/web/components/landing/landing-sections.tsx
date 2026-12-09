@@ -15,7 +15,7 @@ import {
 import LandingStartButton from "./landing-start-button";
 
 const projectRows = [
-  { name: "Redesign do produto", detail: "12 tarefas · atualizado há 8 min", progress: 68, color: "#315EFF" },
+  { name: "Redesign do produto", detail: "12 tarefas · atualizado há 8 min", progress: 68, color: "var(--primary)" },
   { name: "Lançamento de marca", detail: "8 tarefas · atualizado hoje", progress: 42, color: "#D6A64F" },
   { name: "Site institucional", detail: "17 tarefas · atualizado ontem", progress: 84, color: "#56A887" },
 ];

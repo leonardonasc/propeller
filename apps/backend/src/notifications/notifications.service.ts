@@ -8,12 +8,14 @@ import { and, desc, eq, isNull, notInArray, or } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { DATABASE_CONNECTION } from '../database/database-connection.js';
 import * as schema from '../database/schema/index.js';
+import { RealtimePublisherService } from '../realtime/realtime-publisher.service.js';
 
 @Injectable()
 export class NotificationsService {
   constructor(
     @Inject(DATABASE_CONNECTION)
     private readonly db: NodePgDatabase<typeof schema>,
+    private readonly realtime: RealtimePublisherService,
   ) {}
 
   list(userId: string) {
@@ -44,6 +46,7 @@ export class NotificationsService {
         ),
       )
       .returning({ id: schema.notifications.id });
+    if (deleted.length) await this.realtime.publishNotificationChanged(userId);
     return { deleted: deleted.length };
   }
 
@@ -59,7 +62,10 @@ export class NotificationsService {
         ),
       )
       .returning();
-    if (notification) return notification;
+    if (notification) {
+      await this.realtime.publishNotificationChanged(userId);
+      return notification;
+    }
     const [existing] = await this.db
       .select()
       .from(schema.notifications)
@@ -99,6 +105,9 @@ export class NotificationsService {
         title: normalizedTitle,
         message: normalizedMessage,
       })),
+    );
+    await Promise.all(
+      recipients.map(({ id }) => this.realtime.publishNotificationChanged(id)),
     );
     return { recipients: recipients.length };
   }

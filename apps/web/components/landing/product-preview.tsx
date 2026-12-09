@@ -17,8 +17,9 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useState } from "react";
-import { DndContext } from "@dnd-kit/core";
+import { useMemo, useState, type ReactNode } from "react";
+import { closestCenter, DndContext, PointerSensor, useDroppable, useSensor, useSensors } from "@dnd-kit/core";
+import type { DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import type { Task } from "../../app/src/schemas/tasks";
 import type { ProjectLabel } from "../../app/src/schemas/project-labels";
@@ -26,7 +27,7 @@ import TaskCard from "../../app/(main)/projects/[id]/_components/task-card";
 import PropellerIcon from "../propeller-icon";
 
 const demoLabels: ProjectLabel[] = [
-  { id: "demo-label-product", projectId: "demo-project", name: "Produto", color: "#315EFF", textColor: "#FFFFFF" },
+  { id: "demo-label-product", projectId: "demo-project", name: "Produto", color: "var(--primary)", textColor: "#FFFFFF" },
   { id: "demo-label-design", projectId: "demo-project", name: "Design", color: "#9B7BEA", textColor: "#FFFFFF" },
   { id: "demo-label-research", projectId: "demo-project", name: "Pesquisa", color: "#56A887", textColor: "#FFFFFF" },
 ];
@@ -57,7 +58,7 @@ const navigation = [
   { label: "Calendário", icon: CalendarDays },
 ];
 
-const columns = [
+const initialColumns = [
   {
     title: "A fazer",
     count: "03",
@@ -85,7 +86,48 @@ const columns = [
 ];
 
 export default function ProductPreview() {
-  const [view, setView] = useState<"overview" | "board" | "task">("overview");
+  const [view, setView] = useState<"overview" | "board" | "task">("board");
+  const [board, setBoard] = useState(initialColumns);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
+  const selectedTask = useMemo(() => board.flatMap((column) => column.tasks).find((task) => task.id === selectedTaskId) ?? null, [board, selectedTaskId]);
+
+  function restoreDemo() {
+    setBoard(initialColumns);
+    setSelectedTaskId(null);
+  }
+
+  function handleDragEnd(event: DragEndEvent) {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    setBoard((current) => {
+      const fromColumn = current.find((column) => column.tasks.some((task) => task.id === active.id));
+      const overIsColumn = String(over.id).startsWith("column:");
+      const toColumn = overIsColumn
+        ? current.find((column) => `column:${column.title}` === over.id)
+        : current.find((column) => column.tasks.some((task) => task.id === over.id));
+      if (!fromColumn || !toColumn) return current;
+      const fromIndex = fromColumn.tasks.findIndex((task) => task.id === active.id);
+      const toIndex = toColumn.tasks.findIndex((task) => task.id === over.id);
+      const movedTask = fromColumn.tasks[fromIndex];
+      if (!movedTask) return current;
+      const next = current.map((column) => ({ ...column, tasks: [...column.tasks] }));
+      const source = next.find((column) => column.title === fromColumn.title)!;
+      const target = next.find((column) => column.title === toColumn.title)!;
+      source.tasks.splice(fromIndex, 1);
+      const targetStatus = toColumn.title === "A fazer" ? "todo" : toColumn.title === "Em andamento" ? "doing" : "done";
+      const targetIndex = fromColumn.title === toColumn.title && fromIndex < toIndex ? toIndex - 1 : toIndex;
+      target.tasks.splice(targetIndex < 0 ? target.tasks.length : targetIndex, 0, { ...movedTask, status: targetStatus });
+      return next.map((column) => ({ ...column, tasks: column.tasks.map((task, index) => ({ ...task, position: index })) }));
+    });
+  }
+
+  function setTaskCompleted(taskId: string, completed: boolean) {
+    setBoard((current) => current.map((column) => ({
+      ...column,
+      tasks: column.tasks.map((task) => task.id === taskId ? { ...task, completedAt: completed ? new Date() : null } : task),
+    })));
+  }
   return (
     <div className="overflow-hidden border border-border bg-background shadow-[0_28px_90px_rgba(0,0,0,0.42)]">
       <div className="flex h-11 items-center justify-between border-b border-border px-4 sm:px-5">
@@ -106,6 +148,7 @@ export default function ProductPreview() {
       <nav aria-label="Telas demonstrativas" className="flex h-10 items-center gap-1 border-b border-border px-3">
         {([ ["overview", "Visão geral"], ["board", "Quadro"], ["task", "Tarefa"] ] as const).map(([id, label]) => <button key={id} type="button" onClick={() => setView(id)} aria-pressed={view === id} className={`rounded-sm px-2.5 py-1 text-[10px] transition ${view === id ? "bg-secondary text-foreground" : "text-muted-foreground hover:text-foreground"}`}>{label}</button>)}
         <span className="ml-auto landing-mono text-[8px] uppercase tracking-wider text-muted-foreground">Dados demonstrativos</span>
+        <button type="button" onClick={restoreDemo} className="rounded-sm px-2 py-1 text-[9px] text-muted-foreground transition hover:bg-secondary hover:text-foreground">Restaurar demonstra??o</button>
       </nav>
 
       <div className="grid min-h-[520px] md:grid-cols-[176px_minmax(0,1fr)] lg:min-h-[570px] lg:grid-cols-[196px_minmax(0,1fr)]">
@@ -151,23 +194,23 @@ export default function ProductPreview() {
           </div>
 
           <div className="mt-4 overflow-x-auto pb-2">
-            <DndContext>
-              <div className="grid min-w-[760px] grid-cols-3 gap-3 lg:gap-4">
-                {columns.map((column) => (
-                  <section key={column.title} aria-label={`Coluna ${column.title}`} className="min-w-0">
+            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+              <div className="landing-demo-board grid min-w-[760px] grid-cols-3 gap-3 lg:gap-4">
+                {board.map((column) => (
+                  <DemoBoardColumn key={column.title} title={column.title}>
                     <div className="relative z-10 mb-2.5 flex items-center justify-between px-0.5">
                       <h3 className="text-[10px] font-semibold text-secondary-foreground">{column.title}</h3>
-                      <span className="landing-mono text-[8px] text-muted-foreground">{column.count}</span>
+                      <span className="landing-mono text-[8px] text-muted-foreground">{String(column.tasks.length).padStart(2, "0")}</span>
                     </div>
                     <SortableContext items={column.tasks.map((task) => task.id)} strategy={verticalListSortingStrategy}>
-                      <div className="space-y-2">
+                      <div className="min-h-20 space-y-2">
                         {column.tasks.map((task) => (
-                          <TaskCard key={task.id} task={task} onEdit={() => undefined} compact preview />
+                          <TaskCard key={task.id} task={task} onEdit={() => setSelectedTaskId(task.id)} onComplete={(item) => setTaskCompleted(item.id, true)} onReopen={(item) => setTaskCompleted(item.id, false)} compact />
                         ))}
                         {column.title === "A fazer" && <span className="flex w-full items-center gap-1.5 px-1 py-2 text-[9px] text-muted-foreground"><Plus size={12} /> Adicionar tarefa</span>}
                       </div>
                     </SortableContext>
-                  </section>
+                  </DemoBoardColumn>
                 ))}
               </div>
             </DndContext>
@@ -192,8 +235,14 @@ export default function ProductPreview() {
           </>}
         </div>
       </div>
+      {selectedTask && <div className="fixed inset-0 z-[150] grid place-items-center bg-black/60 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedTaskId(null); }}><section role="dialog" aria-modal="true" aria-labelledby="demo-task-title" className="w-full max-w-lg rounded-xl border border-border bg-card p-5 text-card-foreground shadow-2xl sm:p-6"><div className="flex items-start justify-between gap-4"><div><p className="text-xs text-muted-foreground">Tarefa demonstrativa · Redesign do produto</p><h2 id="demo-task-title" className="mt-2 text-lg font-semibold">{selectedTask.title}</h2></div><button type="button" onClick={() => setSelectedTaskId(null)} aria-label="Fechar detalhes" className="rounded-md p-2 text-muted-foreground hover:bg-secondary"><X size={16}/></button></div><p className="mt-4 text-sm leading-6 text-muted-foreground">Organize esta tarefa no quadro e experimente o Propeller com dados fictícios.</p><div className="mt-4 flex flex-wrap gap-2">{selectedTask.labels.map((label) => <span key={label.id} className="rounded-md px-2 py-1 text-xs" style={{ backgroundColor: label.color.startsWith("var(") ? "color-mix(in srgb, var(--primary) 12%, transparent)" : `${label.color}20`, color: label.color }}>{label.name}</span>)}</div><p className="mt-4 text-xs text-muted-foreground">{selectedTask.completedAt ? `Concluída em ${selectedTask.completedAt.toLocaleString("pt-BR")}` : "Ainda não concluída"}</p><div className="mt-6 flex justify-end"><button type="button" onClick={() => setTaskCompleted(selectedTask.id, !selectedTask.completedAt)} className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">{selectedTask.completedAt ? "Reabrir tarefa" : "Concluir tarefa"}</button></div></section></div>}
     </div>
   );
+}
+
+function DemoBoardColumn({ title, children }: { title: string; children: ReactNode }) {
+  const { setNodeRef, isOver } = useDroppable({ id: `column:${title}` });
+  return <section ref={setNodeRef} aria-label={`Coluna ${title}`} className={`min-w-0 rounded-md border border-transparent p-2 transition-colors ${isOver ? "border-primary/40 bg-primary/5" : ""}`}>{children}</section>;
 }
 
 function DashboardPreview() {

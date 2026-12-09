@@ -1,24 +1,41 @@
-# Project board realtime
+# Realtime do workspace
 
-The project workspace uses a same-origin WebSocket route on Vercel Functions. The route checks the browser origin and forwards the Better Auth session cookie to the API's project-members endpoint before accepting a connection. It publishes opaque change notifications through Upstash Redis; clients refetch the latest authorized project and task data after a notification or reconnect.
+O PostgreSQL e a API NestJS continuam sendo a fonte de verdade. O navegador envia apenas sinais de alteração depois de uma operação REST concluída; os dados da tarefa ou do projeto são carregados novamente pela API autorizada. Notificações são persistidas no PostgreSQL e publicadas no Redis após a gravação. Falhas de publicação não desfazem nem bloqueiam a operação persistida.
 
-The PostgreSQL database and existing NestJS REST API remain the source of truth. The browser sends a small event only after an existing REST mutation succeeds; the event carries no task or project data. A receiving client refetches through the same authorized REST API.
+Cada aba autenticada mantém uma conexão WebSocket compartilhada entre a central de notificações e o projeto aberto. A API valida a sessão pela rota `/users/me`; o servidor obtém o ID da conta pela sessão e inscreve o socket no canal privado dessa conta. Para um canal de projeto, o servidor valida a associação usando a sessão antes de inscrever o socket. O cliente nunca escolhe o ID do usuário do canal de notificações.
 
-Configure these variables for the web deployment:
+O assinante Redis é compartilhado pela instância web e acompanha os canais Redis de projetos e usuários ativos nessa instância. Reconexão do Redis, reconexão WebSocket, retorno à aba e recuperação da conexão de internet disparam ressincronização pela API. O cliente deduplica eventos publicados pela própria aba e agrupa sinais de mutações próximas. Durante uma mutação local em andamento, sinais remotos são aplicados depois que a ação otimista termina.
 
-- `API_URL`: the Nest API origin used by the existing Next.js rewrites.
-- `REDIS_URL` (or `UPSTASH_REDIS_URL`): the Upstash Redis connection URL using the Redis protocol (`rediss://...`). Add it only to the web app's local environment and Vercel project settings; do not expose it with a `NEXT_PUBLIC_` prefix.
+## Variáveis de ambiente
 
-Create an Upstash Redis database on the Free plan, select a region near the Vercel deployment, and copy its `rediss://` connection URL into `REDIS_URL`. Keep the database on Free; adding a payment method or changing its plan can enable billing. The current Free quota is 500,000 commands/month, 250 MB, and 10 GB monthly bandwidth. Pub/Sub, de-duplication, and reconnect resyncs use this quota, so monitor usage in Upstash and do not upgrade automatically.
+Configure `API_URL` e `REDIS_URL` (ou `UPSTASH_REDIS_URL`) no ambiente da aplicação web e `REDIS_URL` no backend NestJS. O URL Redis deve usar TLS (`rediss://`) quando for Upstash. Mantenha as credenciais somente em variáveis privadas, sem prefixo `NEXT_PUBLIC_`.
 
-The socket validates the session cookie and project membership against NestJS before joining a project-specific Redis channel. Membership-removal notifications cause each connected function instance to recheck project access and close revoked connections. Redis event IDs are deduplicated for two minutes. The client reconnects with exponential backoff and refreshes state on connection and when a Redis subscriber reconnects, recovering the latest persisted state after missed Pub/Sub messages.
+No desenvolvimento local, `bun dev` inicia o servidor WebSocket Node em `127.0.0.1:3002` junto com os serviços do monorepo. Ele valida a origem `http://localhost:3001` (ou `http://127.0.0.1:3001`) e usa a mesma API e Redis. `next dev` isoladamente não executa o transporte WebSocket da Vercel. Sem Redis, a API continua funcionando, mas notificações usam a consulta periódica de contingência e o realtime de projetos não fica disponível.
 
-Vercel's WebSocket runtime must be enabled for the deployment (WebSockets are generally available on Vercel Functions with Fluid Compute). The web route runs on the Node.js runtime and uses `@vercel/functions`, `ws`, and `ioredis`; NestJS continues to serve the existing REST API. Bun remains the repo package manager and lockfile owner. The ordinary `next dev` server does not implement Vercel's WebSocket upgrade API; use `vercel dev` with the same environment variables for local transport checks.
+Em produção, a rota `/api/realtime` usa `upgradeWebSocket` em Vercel Functions Node.js. Habilite WebSockets no projeto Vercel e configure a variável Redis na aplicação web e no serviço NestJS. O Redis distribui eventos entre instâncias, pois conexões futuras não são garantidas na mesma instância de função.
 
-To exercise Pub/Sub fan-out across two isolated web-instance states, set `REDIS_URL` and run:
+## Eventos
+
+- `project.changed`: sinais opacos para quadro, etiquetas, comentários ou membros; quem recebe busca os dados atualizados na API.
+- `notifications.changed`: sinal opaco por usuário; o cliente invalida somente a query de notificações.
+- `sync` e `notifications.sync`: revalidação inicial e após reconexão. Notificações perdidas enquanto offline são recuperadas do PostgreSQL pela consulta inicial ou pela revalidação.
+
+Convites continuam vinculados às ações existentes de aceitar e recusar. Alterações lidas/não lidas são persistidas e notificadas aos outros sockets do mesmo usuário.
+
+## Uso e testes
+
+O cliente mantém uma conexão WebSocket por aba, além de um assinante Redis por instância web que compartilha canais ativos. Eventos de projeto fazem uma consulta autorizada ao projeto para cada aba inscrita; alterações de notificações invalidam uma consulta de lista, sem buscar dados do Kanban. Se o socket de notificações estiver indisponível, o navegador conserva temporariamente a consulta a cada 10 segundos como contingência; esse intervalo é desativado assim que o socket conecta.
+
+Teste a distribuição Pub/Sub entre instâncias isoladas com um `REDIS_URL` de desenvolvimento:
 
 ```sh
 node --experimental-strip-types --test apps/web/tests/realtime-instances.test.mjs
 ```
 
-The integration test creates two independent hub module instances, connects two simulated project users through separate local sockets, checks cross-instance delivery and project isolation, and verifies duplicate-event suppression. To check real accounts end to end, deploy the route, connect two separately authenticated browsers to the same project, make a change through the existing REST UI, and confirm the second browser refreshes. Vercel chooses function instances, so that live check needs deployment logs or tracing to confirm the two sockets landed on different instances.
+O teste cobre fan-out de projeto entre instâncias, isolamento entre projetos, deduplicação e canais privados de notificação. A autenticação da sessão e do isolamento de usuário pode ser verificada sem Redis:
+
+```sh
+node --experimental-strip-types --test apps/web/tests/realtime-auth.test.mjs
+```
+
+Para validar a sessão real, as permissões em dois projetos e WebSockets no deployment, conecte duas contas autorizadas ao mesmo projeto e confirme a atualização sem recarregar a página. Essa validação precisa de Redis configurado e contas de teste separadas.

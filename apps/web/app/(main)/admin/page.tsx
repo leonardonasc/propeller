@@ -10,6 +10,7 @@ import { API_BASE_PATH } from "../../src/services/api";
 import type { RoadmapDraft, RoadmapRecord, UserDetails, UserPage, UserRecord } from "../../src/types";
 import { ChangelogManager } from "./_components/changelog-manager";
 import { ProjectColumnOptionsManager } from "./_components/project-column-options-manager";
+import { Select } from "../../src/components/select";
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE_PATH}${path}`, {
@@ -46,6 +47,9 @@ export default function AdminPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [selectedUser, setSelectedUser] = useState<UserDetails | null>(null);
+  const [selectedUserRole, setSelectedUserRole] = useState<UserRecord["role"]>("user");
+  const [selectedUserPlan, setSelectedUserPlan] = useState<UserRecord["plan"]>("free");
+  const [selectedUserBanType, setSelectedUserBanType] = useState("none");
   const [usernameDraft, setUsernameDraft] = useState("");
   const [deleteChoice, setDeleteChoice] = useState<"soft" | "permanent" | null>(null);
   const [loadingUser, setLoadingUser] = useState(false);
@@ -92,6 +96,11 @@ export default function AdminPage() {
       const user = await api<UserDetails>(`/admin/users/${id}`);
       setSelectedUser(user);
       setUsernameDraft(user.username);
+      setSelectedUserRole(user.role);
+      setSelectedUserPlan(user.plan);
+      setSelectedUserBanType(user.isBanned && (!user.bannedUntil || new Date(user.bannedUntil).getTime() > Date.now())
+        ? user.bannedUntil ? "custom" : "permanent"
+        : "none");
     }
     catch { toast.error("Não foi possível abrir os dados deste usuário."); }
     finally { setLoadingUser(false); }
@@ -414,38 +423,18 @@ export default function AdminPage() {
                   </label>
                   <label className="space-y-1.5 text-sm font-medium">
                     Permissão
-                    <select name="role" defaultValue={selectedUser.role} className={`${inputClass} select-control`}>
-                      <option value="user">Usuário</option>
-                      <option value="admin">Administrador</option>
-                    </select>
+                    <input type="hidden" name="role" value={selectedUserRole} />
+                    <Select aria-label="Permissão" value={selectedUserRole} onValueChange={(value) => setSelectedUserRole(value as UserRecord["role"])} options={[{ value: "user", label: "Usuário" }, { value: "admin", label: "Administrador" }]} className="w-full" />
                   </label>
                   <label className="space-y-1.5 text-sm font-medium">
                     Plano
-                    <select name="plan" defaultValue={selectedUser.plan} className={`${inputClass} select-control`}>
-                      <option value="free">Free</option>
-                      <option value="premium">Premium</option>
-                    </select>
+                    <input type="hidden" name="plan" value={selectedUserPlan} />
+                    <Select aria-label="Plano" value={selectedUserPlan} onValueChange={(value) => setSelectedUserPlan(value as UserRecord["plan"])} options={[{ value: "free", label: "Free" }, { value: "premium", label: "Premium" }]} className="w-full" />
                   </label>
                   <label className="space-y-1.5 text-sm font-medium sm:col-span-2">
                     Banimento
-                    <select
-                      name="banType"
-                      defaultValue={
-                        selectedUser.isBanned && (!selectedUser.bannedUntil || new Date(selectedUser.bannedUntil).getTime() > Date.now())
-                          ? selectedUser.bannedUntil
-                            ? "custom"
-                            : "permanent"
-                          : "none"
-                      }
-                      className={`${inputClass} select-control`}
-                    >
-                      <option value="none">Sem banimento</option>
-                      <option value="3d">3 dias</option>
-                      <option value="7d">7 dias</option>
-                      <option value="30d">30 dias</option>
-                      <option value="custom">Até uma data</option>
-                      <option value="permanent">Permanente</option>
-                    </select>
+                    <input type="hidden" name="banType" value={selectedUserBanType} />
+                    <Select aria-label="Banimento" value={selectedUserBanType} onValueChange={setSelectedUserBanType} options={[{ value: "none", label: "Sem banimento" }, { value: "3d", label: "3 dias" }, { value: "7d", label: "7 dias" }, { value: "30d", label: "30 dias" }, { value: "custom", label: "Até uma data" }, { value: "permanent", label: "Permanente" }]} className="w-full" />
                   </label>
                   <label className="space-y-1.5 text-sm font-medium sm:col-span-2">
                     Banir até
@@ -510,7 +499,7 @@ export default function AdminPage() {
         </div>
       )}
 
-      {roadmapDraft && <div className="fixed inset-0 z-[60] grid place-items-center bg-black/60 p-3" onMouseDown={(event) => { if (event.target === event.currentTarget) setRoadmapDraft(null); }}><form onSubmit={saveRoadmap} className="w-full max-w-xl space-y-4 rounded-2xl border border-border bg-card p-6 shadow-2xl"><div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{editingRoadmapId ? "Editar item" : "Novo item do roadmap"}</h2><button type="button" onClick={() => setRoadmapDraft(null)} aria-label="Fechar" className="rounded-lg p-2 text-muted-foreground hover:bg-secondary"><X size={17}/></button></div><label className="block space-y-1.5 text-sm font-medium">Título<input value={roadmapDraft.title} onChange={(e) => setRoadmapDraft({...roadmapDraft,title:e.target.value})} required maxLength={50} className={inputClass}/></label><label className="block space-y-1.5 text-sm font-medium">Descrição<textarea value={roadmapDraft.description ?? ""} onChange={(e) => setRoadmapDraft({...roadmapDraft,description:e.target.value})} maxLength={1000} rows={3} className="w-full rounded-lg border border-input bg-background p-3 text-sm outline-none focus:border-primary"/></label><div className="grid gap-3 sm:grid-cols-3"><label className="space-y-1.5 text-sm font-medium">Status<select value={roadmapDraft.status} onChange={(e) => setRoadmapDraft({...roadmapDraft,status:e.target.value as RoadmapDraft["status"]})} className={`${inputClass} select-control`}><option value="planned">Planejado</option><option value="in_progress">Em andamento</option><option value="completed">Concluído</option></select></label><label className="space-y-1.5 text-sm font-medium">Categoria<select value={roadmapDraft.category} onChange={(e) => setRoadmapDraft({...roadmapDraft,category:e.target.value as RoadmapDraft["category"]})} className={`${inputClass} select-control`}><option value="feature">Funcionalidade</option><option value="improvement">Melhoria</option><option value="bug">Correção</option></select></label><label className="space-y-1.5 text-sm font-medium">Posição<input type="number" value={roadmapDraft.position} onChange={(e) => setRoadmapDraft({...roadmapDraft,position:Number(e.target.value)})} className={inputClass}/></label></div><div className="flex justify-end gap-2"><button type="button" className={buttonClass} onClick={() => setRoadmapDraft(null)}>Cancelar</button><button type="submit" disabled={saving} className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">Salvar</button></div></form></div>}
+      {roadmapDraft && <div className="fixed inset-0 z-[60] grid place-items-center bg-black/60 p-3" onMouseDown={(event) => { if (event.target === event.currentTarget) setRoadmapDraft(null); }}><form onSubmit={saveRoadmap} className="w-full max-w-xl space-y-4 rounded-2xl border border-border bg-card p-6 shadow-2xl"><div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{editingRoadmapId ? "Editar item" : "Novo item do roadmap"}</h2><button type="button" onClick={() => setRoadmapDraft(null)} aria-label="Fechar" className="rounded-lg p-2 text-muted-foreground hover:bg-secondary"><X size={17}/></button></div><label className="block space-y-1.5 text-sm font-medium">Título<input value={roadmapDraft.title} onChange={(e) => setRoadmapDraft({...roadmapDraft,title:e.target.value})} required maxLength={50} className={inputClass}/></label><label className="block space-y-1.5 text-sm font-medium">Descrição<textarea value={roadmapDraft.description ?? ""} onChange={(e) => setRoadmapDraft({...roadmapDraft,description:e.target.value})} maxLength={1000} rows={3} className="w-full rounded-lg border border-input bg-background p-3 text-sm outline-none focus:border-primary"/></label><div className="grid gap-3 sm:grid-cols-3"><label className="space-y-1.5 text-sm font-medium">Status<Select aria-label="Status do roadmap" value={roadmapDraft.status} onValueChange={(value) => setRoadmapDraft({...roadmapDraft,status:value as RoadmapDraft["status"]})} options={[{ value: "planned", label: "Planejado" }, { value: "in_progress", label: "Em andamento" }, { value: "completed", label: "Concluído" }]} className="w-full" /></label><label className="space-y-1.5 text-sm font-medium">Categoria<Select aria-label="Categoria do roadmap" value={roadmapDraft.category} onValueChange={(value) => setRoadmapDraft({...roadmapDraft,category:value as RoadmapDraft["category"]})} options={[{ value: "feature", label: "Funcionalidade" }, { value: "improvement", label: "Melhoria" }, { value: "bug", label: "Correção" }]} className="w-full" /></label><label className="space-y-1.5 text-sm font-medium">Posição<input type="number" value={roadmapDraft.position} onChange={(e) => setRoadmapDraft({...roadmapDraft,position:Number(e.target.value)})} className={inputClass}/></label></div><div className="flex justify-end gap-2"><button type="button" className={buttonClass} onClick={() => setRoadmapDraft(null)}>Cancelar</button><button type="submit" disabled={saving} className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">Salvar</button></div></form></div>}
       {deleteChoice && selectedUser && <div className="fixed inset-0 z-[70] grid place-items-center bg-black/70 p-4"><section role="alertdialog" aria-modal="true" aria-labelledby="delete-user-title" className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-card p-6 shadow-2xl"><div className="flex items-start gap-3"><AlertTriangle className="mt-0.5 shrink-0 text-danger"/><div><h2 id="delete-user-title" className="font-semibold">{deleteChoice === "permanent" ? "Excluir usuário permanentemente?" : "Desativar usuário?"}</h2><p className="mt-2 text-sm text-muted-foreground">{deleteChoice === "permanent" ? `A conta de ${selectedUser.name}, incluindo projetos e dados associados, será apagada sem possibilidade de recuperação.` : `${selectedUser.name} perderá o acesso; os dados da conta serão mantidos.`}</p></div></div><div className="flex justify-end gap-2"><button type="button" className={buttonClass} disabled={saving} onClick={() => setDeleteChoice(null)}>Cancelar</button><button type="button" disabled={saving} onClick={deleteSelectedUser} className="h-10 rounded-lg bg-danger px-4 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Excluindo…" : deleteChoice === "permanent" ? "Excluir permanentemente" : "Desativar conta"}</button></div></section></div>}
     </div>
   );

@@ -1,0 +1,56 @@
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Redis } from 'ioredis';
+
+@Injectable()
+export class RealtimePublisherService implements OnModuleDestroy {
+  private readonly logger = new Logger(RealtimePublisherService.name);
+  private redis: Redis | null = null;
+  private redisUrlMissingLogged = false;
+
+  async publishNotificationChanged(
+    userId: string,
+    eventId = crypto.randomUUID(),
+  ) {
+    await this.publish(`notifications:${userId}`, { eventId });
+  }
+
+  async onModuleDestroy() {
+    if (this.redis) {
+      await this.redis.quit().catch(() => this.redis?.disconnect());
+      this.redis = null;
+    }
+  }
+
+  private async publish(channel: string, payload: { eventId: string }) {
+    const url = process.env.REDIS_URL ?? process.env.UPSTASH_REDIS_URL;
+    if (!url) {
+      if (!this.redisUrlMissingLogged) {
+        this.logger.warn(
+          'Realtime publishing is disabled because REDIS_URL is not configured.',
+        );
+        this.redisUrlMissingLogged = true;
+      }
+      return;
+    }
+
+    try {
+      if (!this.redis) {
+        this.redis = new Redis(url, {
+          lazyConnect: true,
+          maxRetriesPerRequest: 1,
+          retryStrategy: (count) => Math.min(count * 250, 5000),
+        });
+        this.redis.on('error', () => undefined);
+      }
+      if (this.redis.status === 'wait') await this.redis.connect();
+      await this.redis.publish(channel, JSON.stringify(payload));
+    } catch {
+      const current = this.redis;
+      this.redis = null;
+      current?.disconnect();
+      this.logger.warn(
+        'Realtime notification publication failed; database changes remain saved.',
+      );
+    }
+  }
+}

@@ -16,6 +16,7 @@ describe('TasksService task validation and activity tracking', () => {
   function createService(
     plan: 'free' | 'premium',
     access: { project?: boolean; task?: boolean; ownerId?: string } = {},
+    initialCompletedAt: Date | null = null,
   ) {
     let transactionCalls = 0;
     let taskLookups = 0;
@@ -31,7 +32,7 @@ describe('TasksService task validation and activity tracking', () => {
       status: 'todo',
       priority: 'low',
       dueDate: null,
-      completedAt: null,
+      completedAt: initialCompletedAt,
       createdAt: updatedAt,
       updatedAt,
     };
@@ -109,7 +110,13 @@ describe('TasksService task validation and activity tracking', () => {
     };
     const database = {
       select: () => ({
-        from: () => ({ where: () => Promise.resolve([]) }),
+        from: (table: unknown) => ({
+          where: () => {
+            if (table !== schema.user) return Promise.resolve([]);
+            planLookups += 1;
+            return Promise.resolve([{ plan }]);
+          },
+        }),
       }),
       query: {
         projects: {
@@ -145,15 +152,6 @@ describe('TasksService task validation and activity tracking', () => {
           findMany: () => Promise.resolve([]),
         },
       },
-      select: () => ({
-        from: (table: unknown) => ({
-          where: () => {
-            if (table !== schema.user) return [];
-            planLookups += 1;
-            return Promise.resolve([{ plan }]);
-          },
-        }),
-      }),
       update: () => ({
         set: (values: Record<string, unknown>) => {
           updatedValues = values;
@@ -210,6 +208,24 @@ describe('TasksService task validation and activity tracking', () => {
 
     expect(updatedValues()).toMatchObject({ completedAt });
     expect(updatedValues()).not.toHaveProperty('status');
+  });
+
+  it('preserves completion time when another task field changes', async () => {
+    const completedAt = new Date('2026-02-01T10:00:00.000Z');
+    const { service, updatedValues } = createService('free', {}, completedAt);
+
+    await service.update('user', 'project', 'task', { priority: 'high' });
+
+    expect(updatedValues()).toMatchObject({ completedAt, priority: 'high' });
+  });
+
+  it('clears completion time when the task is reopened', async () => {
+    const completedAt = new Date('2026-02-01T10:00:00.000Z');
+    const { service, updatedValues } = createService('free', {}, completedAt);
+
+    await service.update('user', 'project', 'task', { completedAt: null });
+
+    expect(updatedValues()).toHaveProperty('completedAt', null);
   });
 
   it('rejects stale task versions before overwriting another member changes', async () => {

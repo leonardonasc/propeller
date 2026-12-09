@@ -480,6 +480,17 @@ h1, h2, h3, h4, h5, h6 {
 .select-control:disabled { cursor: not-allowed; opacity: 0.55; }
 .select-control option { background: var(--card); color: var(--card-foreground); }
 
+@media (prefers-reduced-motion: reduce) {
+  .landing-demo-board *,
+  .landing-demo-board *::before,
+  .landing-demo-board *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 .text-primary { color: var(--primary-text); }
 
 button:focus-visible,

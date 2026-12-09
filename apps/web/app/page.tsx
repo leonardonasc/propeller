@@ -41,12 +41,12 @@ export default function HomePage() {
                 <svg className="landing-paper-plane" viewBox="0 0 78 28" fill="none" focusable="false">
                   <defs>
                     <linearGradient id="landing-plane-trail" x1="0" y1="0" x2="1" y2="0">
-                      <stop offset="0" stopColor="#315EFF" stopOpacity="0.08" />
-                      <stop offset="1" stopColor="#315EFF" stopOpacity="0.75" />
+                      <stop offset="0" stopColor="var(--primary)" stopOpacity="0.08" />
+                      <stop offset="1" stopColor="var(--primary)" stopOpacity="0.75" />
                     </linearGradient>
                   </defs>
                   <path d="M2 17C14 12 28 18 48 12" stroke="url(#landing-plane-trail)" strokeWidth="1.5" strokeLinecap="round" strokeDasharray="1 5" />
-                  <path d="M53 9C58 5 69 3 75 2C73 8 68 18 62 22L61 15L56 13C61 12 67 8 71 5" stroke="#315EFF" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M53 9C58 5 69 3 75 2C73 8 68 18 62 22L61 15L56 13C61 12 67 8 71 5" stroke="var(--primary)" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
               </div>
               <h1
@@ -57,7 +57,7 @@ export default function HomePage() {
                   <span className="landing-hero-first-phrase relative inline-block">
                     Deixe suas ideias
                     <svg className="landing-hero-propeller" viewBox="0 0 60 60" fill="none" aria-hidden="true" focusable="false">
-                      <path d="M11 18L5 15M13 12L8 8" stroke="#315EFF" strokeWidth="1.8" strokeLinecap="round" />
+                      <path d="M11 18L5 15M13 12L8 8" stroke="var(--primary)" strokeWidth="1.8" strokeLinecap="round" />
                       <g className="landing-hero-propeller-blade">
                         <path d="M29 28C24 20 18 15 12 12C7 9 6 5 9 2C16 3 22 8 26 14C29 19 31 24 31 28" />
                       </g>
@@ -102,14 +102,18 @@ export default function HomePage() {
               <LandingStartButton />
               <a
                 href="#produto"
-                className="inline-flex h-12 items-center justify-center gap-2 rounded-md border border-border px-5 text-sm font-medium text-foreground transition-colors hover:border-muted-foreground hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#315EFF]"
+                className="inline-flex h-12 items-center justify-center gap-2 rounded-md border border-border px-5 text-sm font-medium text-foreground transition-colors hover:border-muted-foreground hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 Conheça o produto
               </a>
             </div>
           </div>
 
-          <LandingReveal className="mx-auto mt-16 max-w-[1440px] sm:mt-20 lg:mt-24">
+          <div className="mx-auto mt-16 max-w-[1440px] border-t border-border pt-4 sm:mt-20 lg:mt-24">
+            <p className="landing-mono text-[10px] uppercase tracking-[0.16em] text-primary">Experimente o Propeller</p>
+            <p className="mt-2 text-sm text-muted-foreground">Interaja com as tarefas abaixo e veja como é simples organizar seus projetos.</p>
+          </div>
+          <LandingReveal className="mx-auto mt-4 max-w-[1440px]">
             <ProductPreview />
           </LandingReveal>
           <div className="mx-auto mt-5 flex max-w-[1440px] justify-between border-t border-border pt-3">
