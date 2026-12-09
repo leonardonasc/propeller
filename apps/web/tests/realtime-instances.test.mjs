@@ -38,9 +38,9 @@ test("distributes one project event across isolated web instances and deduplicat
 
     try {
         await Promise.all([
-            firstInstance.joinProjectRoom(projectId, userA, "session=user-a"),
-            secondInstance.joinProjectRoom(projectId, userB, "session=user-b"),
-            secondInstance.joinProjectRoom(`${projectId}-other`, otherProjectSocket, "session=user-c"),
+            firstInstance.joinProjectRoom(projectId, userA, "session=user-a", async () => true),
+            secondInstance.joinProjectRoom(projectId, userB, "session=user-b", async () => true),
+            secondInstance.joinProjectRoom(`${projectId}-other`, otherProjectSocket, "session=user-c", async () => true),
         ]);
         assert.ok(userA.messages.some((message) => message.type === "sync"));
         assert.ok(userB.messages.some((message) => message.type === "sync"));
@@ -62,4 +62,41 @@ test("distributes one project event across isolated web instances and deduplicat
     } finally {
         await Promise.all([firstInstance.closeRealtimeHub(), secondInstance.closeRealtimeHub()]);
     }
+});
+
+test("delivers notification changes only to sockets authenticated as that user", {
+    skip: !runtimeEnv?.REDIS_URL && !runtimeEnv?.UPSTASH_REDIS_URL,
+}, async () => {
+    const userId = `notification-test-${randomUUID()}`;
+    const otherUserId = `notification-test-${randomUUID()}`;
+    const firstInstance = await import("../app/src/realtime/server-hub.ts?notifications=first");
+    const secondInstance = await import("../app/src/realtime/server-hub.ts?notifications=second");
+    const sameUserFirstInstance = new TestSocket();
+    const sameUserSecondInstance = new TestSocket();
+    const otherUser = new TestSocket();
+
+    try {
+        await Promise.all([
+            firstInstance.joinNotificationRoom(userId, sameUserFirstInstance),
+            secondInstance.joinNotificationRoom(userId, sameUserSecondInstance),
+            secondInstance.joinNotificationRoom(otherUserId, otherUser),
+        ]);
+        await firstInstance.publishNotificationChange(userId, randomUUID());
+        await waitFor(() => sameUserSecondInstance.messages.some((message) => message.type === "notifications.changed"));
+        assert.equal(sameUserFirstInstance.messages.some((message) => message.type === "notifications.changed"), true);
+        assert.equal(otherUser.messages.some((message) => message.type === "notifications.changed"), false);
+    } finally {
+        await Promise.all([firstInstance.closeRealtimeHub(), secondInstance.closeRealtimeHub()]);
+    }
+});
+
+test("does not subscribe a socket when the project access check fails", async () => {
+    const isolatedInstance = await import(`../app/src/realtime/server-hub.ts?denied=${randomUUID()}`);
+    const socket = new TestSocket();
+    await assert.rejects(
+        isolatedInstance.joinProjectRoom("private-project", socket, "session=unauthorized", async () => false),
+        /Project access denied/,
+    );
+    assert.equal(socket.messages.length, 0);
+    await isolatedInstance.closeRealtimeHub();
 });

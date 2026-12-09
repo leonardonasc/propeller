@@ -95,6 +95,7 @@ import {
     projectLabelsQueryKey,
 } from "../../../../src/services/project-labels";
 import { ProjectColumnIcon } from "../../../../src/components/project-column-icon";
+import { Select } from "../../../../src/components/select";
 import type { ProjectColumnIconPickerModalProps } from "../../../../src/components/project-column-icon-picker-modal";
 import { NotificationCenter } from "../../../../../components/notification-center";
 import { getProjectMembers } from "../../../../src/services/project-members";
@@ -726,19 +727,13 @@ function ColumnTaskFilterMenu({
                             <legend className="mb-1 text-sm font-semibold">
                                 Ordenar por
                             </legend>
-                            <select
+                            <Select
                                 aria-label={`Ordenar tarefas da coluna ${columnName}`}
                                 value={draftFilters.sort}
-                                onChange={(event) => setDraftFilters((current) => ({
-                                    ...current,
-                                    sort: event.target.value as ColumnTaskSort,
-                                }))}
-                                className="select-control h-10 w-full !rounded-md border border-input bg-background px-3 text-sm text-foreground"
-                            >
-                                {columnSortOptions.map((option) => (
-                                    <option key={option.value} value={option.value}>{option.label}</option>
-                                ))}
-                            </select>
+                                onValueChange={(value) => setDraftFilters((current) => ({ ...current, sort: value as ColumnTaskSort }))}
+                                options={columnSortOptions}
+                                className="w-full"
+                            />
                         </fieldset>
                     </div>
                 </FilterModal>
@@ -986,10 +981,32 @@ export default function ProjectWorkspace({
     const taskOrderRevision = useRef(0);
     const taskReordering = useRef(false);
     const taskMutationInFlight = useRef(false);
-    useEffect(() => subscribeToProject(project.id, (message) => {
+    const pendingRealtimeSync = useRef(false);
+    function flushPendingRealtimeSync() {
+        if (!pendingRealtimeSync.current || taskReordering.current || taskMutationInFlight.current) return;
+        pendingRealtimeSync.current = false;
         const receivedRevision = taskOrderRevision.current;
         void getProject(project.id).then((updatedProject) => {
-            if (taskReordering.current || taskMutationInFlight.current || receivedRevision !== taskOrderRevision.current) return;
+            if (taskReordering.current || taskMutationInFlight.current || receivedRevision !== taskOrderRevision.current) {
+                pendingRealtimeSync.current = true;
+                flushPendingRealtimeSync();
+                return;
+            }
+            setCurrentProject(updatedProject);
+            queryClient.setQueryData(taskQueryKey(project.id), updatedProject.tasks ?? []);
+        }).catch(() => {
+            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+        });
+    }
+    useEffect(() => subscribeToProject(project.id, (message) => {
+        if (message.scope === "comments") return;
+        const receivedRevision = taskOrderRevision.current;
+        void getProject(project.id).then((updatedProject) => {
+            if (taskReordering.current || taskMutationInFlight.current || receivedRevision !== taskOrderRevision.current) {
+                pendingRealtimeSync.current = true;
+                flushPendingRealtimeSync();
+                return;
+            }
             const updatedTasks = updatedProject.tasks ?? [];
             setCurrentProject(updatedProject);
             queryClient.setQueryData(taskQueryKey(project.id), updatedTasks);
@@ -1211,19 +1228,26 @@ export default function ProjectWorkspace({
     async function changeTaskStatus(task: Task, completed: boolean) {
         const previousTasks = tasks;
         taskMutationInFlight.current = true;
+        const optimisticCompletedAt = completed ? new Date() : null;
         setTasks((items) =>
-            items.map((item) => item.id === task.id ? { ...item, completedAt: completed ? new Date() : null } : item),
+            items.map((item) => item.id === task.id ? { ...item, completedAt: optimisticCompletedAt } : item),
         );
+        setSelectedTask((current) => current?.id === task.id ? { ...current, completedAt: optimisticCompletedAt } : current);
 
         try {
-            const updatedTask = await updateTask(project.id, task.id, { completedAt: completed ? new Date() : null });
+            const updatedTask = await updateTask(project.id, task.id, { completedAt: optimisticCompletedAt });
             setTasks((items) => items.map((item) => item.id === updatedTask.id ? { ...updatedTask, position: item.position } : item));
+            setSelectedTask((current) => current?.id === updatedTask.id ? { ...updatedTask, position: current.position } : current);
             if (!completed) toast.success("Tarefa reaberta.");
         } catch {
             setTasks(previousTasks);
+            setSelectedTask((current) => current?.id === task.id
+                ? previousTasks.find((item) => item.id === task.id) ?? current
+                : current);
             toast.error("Não foi possível atualizar o status da tarefa.");
         } finally {
             taskMutationInFlight.current = false;
+            flushPendingRealtimeSync();
         }
     }
     function startQuickCreate(columnId: string) {
@@ -1980,9 +2004,11 @@ export default function ProjectWorkspace({
             })));
             if (taskOrderRevision.current === reorderRevision) taskOrderRevision.current += 1;
             taskReordering.current = false;
+            flushPendingRealtimeSync();
         } catch {
             if (taskOrderRevision.current === reorderRevision) taskOrderRevision.current += 1;
             taskReordering.current = false;
+            flushPendingRealtimeSync();
             setTasks(previousTasks);
             void queryClient.invalidateQueries({
                 queryKey: taskQueryKey(project.id),
@@ -2870,16 +2896,14 @@ export default function ProjectWorkspace({
                                 {columnDeleteStrategy === "move" && (
                                     <label className="block space-y-1.5 text-sm font-medium">
                                         <span>Coluna de destino</span>
-                                        <select
+                                        <Select
+                                            aria-label="Coluna de destino"
                                             value={columnDeleteTargetId}
-                                            onChange={(event) => setColumnDeleteTargetId(event.target.value)}
+                                            onValueChange={setColumnDeleteTargetId}
                                             disabled={isDeletingColumn || !deleteColumnDestinations.length}
-                                            className="select-control h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
-                                        >
-                                            {deleteColumnDestinations.map((destination) => (
-                                                <option key={destination.id} value={destination.id}>{destination.name}</option>
-                                            ))}
-                                        </select>
+                                            options={deleteColumnDestinations.map((destination) => ({ value: destination.id, label: destination.name }))}
+                                            className="w-full"
+                                        />
                                     </label>
                                 )}
                             </div>
@@ -2929,16 +2953,14 @@ export default function ProjectWorkspace({
                         </p>
                         <label className="mt-5 block space-y-1.5 text-sm font-medium">
                             <span>Coluna de destino</span>
-                            <select
+                            <Select
+                                aria-label="Coluna de destino"
                                 value={restoreTargetColumnId}
-                                onChange={(event) => setRestoreTargetColumnId(event.target.value)}
+                                onValueChange={setRestoreTargetColumnId}
                                 disabled={isRestoringTask}
-                                className="select-control h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
-                            >
-                                {visibleColumns.map((column) => (
-                                    <option key={column.id} value={column.id}>{column.name}</option>
-                                ))}
-                            </select>
+                                options={visibleColumns.map((column) => ({ value: column.id, label: column.name }))}
+                                className="w-full"
+                            />
                         </label>
                         <p className="mt-4 text-xs text-muted-foreground">Os dados, etiquetas, responsáveis, comentários e estado de conclusão serão preservados.</p>
                         <div className="mt-6 flex justify-end gap-2">

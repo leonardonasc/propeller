@@ -37,6 +37,7 @@ import { UpdateProjectDto } from './dto/update-project.dto.js';
 import { attachTaskLabels } from '../tasks/task-labels.js';
 import { DATABASE_CONNECTION } from '../database/database-connection.js';
 import * as schema from '../database/schema/index.js';
+import { RealtimePublisherService } from '../realtime/realtime-publisher.service.js';
 import { isProjectColumnIconId } from 'project-column-icons';
 import { canCreateCustomColumn, canCreateProject } from './project-limits.js';
 
@@ -51,6 +52,7 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
   constructor(
     @Inject(DATABASE_CONNECTION)
     private readonly db: NodePgDatabase<typeof schema>,
+    private readonly realtime?: RealtimePublisherService,
   ) {}
 
   async onModuleInit() {
@@ -101,13 +103,39 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
       ),
       orderBy: (projects, { desc }) => [desc(projects.updatedAt)],
       with: {
-        tasks: true,
+        tasks: {
+          with: {
+            assignees: {
+              with: {
+                user: { columns: { id: true, name: true, image: true } },
+              },
+            },
+          },
+        },
         user: { columns: { plan: true } },
       },
     });
 
+    const tasksWithLabels = await attachTaskLabels(
+      this.db,
+      projects.flatMap((project) => project.tasks),
+    );
+    const tasksById = new Map(
+      tasksWithLabels.map((task) => {
+        const { assignees, ...taskData } = task;
+        return [
+          task.id,
+          {
+            ...taskData,
+            assignees: assignees.map(({ user }) => user),
+          },
+        ];
+      }),
+    );
+
     return projects.map(({ user: owner, ...project }) => ({
       ...project,
+      tasks: project.tasks.map((task) => tasksById.get(task.id)!),
       accessRole:
         project.userId === userId ? ('owner' as const) : ('member' as const),
       ownerPlan: owner.plan,
@@ -157,7 +185,15 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
         ),
       ),
       with: {
-        tasks: true,
+        tasks: {
+          with: {
+            assignees: {
+              with: {
+                user: { columns: { id: true, name: true, image: true } },
+              },
+            },
+          },
+        },
         user: { columns: { plan: true } },
       },
     });
@@ -166,7 +202,11 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
       throw new NotFoundException('Projeto não encontrado');
     }
 
-    const tasks = await attachTaskLabels(this.db, project.tasks);
+    const tasksWithLabels = await attachTaskLabels(this.db, project.tasks);
+    const tasks = tasksWithLabels.map(({ assignees, ...task }) => ({
+      ...task,
+      assignees: assignees.map(({ user }) => user),
+    }));
     const { user: owner, ...projectData } = project;
     return {
       ...projectData,
@@ -265,7 +305,7 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('Informe um e-mail válido.');
     }
 
-    return this.db.transaction(async (tx) => {
+    const result = await this.db.transaction(async (tx) => {
       const project = await this.lockOwnedProject(tx, userId, projectId);
       const [invitee] = await tx
         .select({
@@ -353,6 +393,8 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
         createdAt: invitation.createdAt,
       };
     });
+    await this.realtime?.publishNotificationChanged(result.inviteeUserId);
+    return result;
   }
 
   async findInvitation(userId: string, invitationId: string) {
@@ -395,7 +437,7 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('Resposta de convite inválida.');
     }
 
-    return this.db.transaction(async (tx) => {
+    const updatedInvitation = await this.db.transaction(async (tx) => {
       const [requestedInvitation] = await tx
         .select({ projectId: schema.projectInvitations.projectId })
         .from(schema.projectInvitations)
@@ -490,10 +532,12 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
 
       return updatedInvitation;
     });
+    await this.realtime?.publishNotificationChanged(userId);
+    return updatedInvitation;
   }
 
   async removeMember(userId: string, projectId: string, memberId: string) {
-    return this.db.transaction(async (tx) => {
+    const result = await this.db.transaction(async (tx) => {
       const project = await this.lockOwnedProject(tx, userId, projectId);
       if (memberId === project.userId) {
         throw new BadRequestException('O proprietário não pode ser removido.');
@@ -571,6 +615,8 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
 
       return { success: true };
     });
+    await this.realtime?.publishNotificationChanged(memberId);
+    return result;
   }
 
   async createLabel(

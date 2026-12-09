@@ -1,109 +1,221 @@
 "use client";
 
-type RealtimeMessage = { type: "sync" | "project.changed"; sourceId?: string; scope?: "board" | "labels" | "members" };
+export type RealtimeMessage = {
+    type: "sync" | "project.changed" | "notifications.changed" | "notifications.sync" | "error";
+    projectId?: string;
+    eventId?: string;
+    sourceId?: string;
+    reason?: "change" | "membership";
+    scope?: "board" | "labels" | "members" | "comments";
+};
 type Listener = (message: RealtimeMessage) => void;
+type ProjectChange = { reason: "change" | "membership"; scope: "board" | "labels" | "members" | "comments" };
 
-const sockets = new Map<string, WebSocket>();
-const sourceIds = new Map<string, string>();
-const listeners = new Map<string, Set<Listener>>();
+const projectListeners = new Map<string, Set<Listener>>();
+const notificationListeners = new Set<Listener>();
+const pendingChanges = new Map<string, ProjectChange>();
 const pendingEmits = new Map<string, ReturnType<typeof setTimeout>>();
-const pendingReasons = new Map<string, "change" | "membership">();
-const pendingScopes = new Map<string, "board" | "labels" | "members">();
-const stopConnections = new Map<string, () => void>();
+const joinedProjects = new Set<string>();
+let socket: WebSocket | null = null;
+let sourceId: string | null = null;
+let attempts = 0;
+let stopped = false;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+let connected = false;
+let notificationUserId: string | null = null;
+const statusListeners = new Set<(value: boolean) => void>();
 
-export function subscribeToProject(projectId: string, listener: Listener) {
-    let projectListeners = listeners.get(projectId);
-    if (!projectListeners) {
-        projectListeners = new Set();
-        listeners.set(projectId, projectListeners);
-        stopConnections.set(projectId, connect(projectId));
-    }
-    projectListeners.add(listener);
+function setConnected(value: boolean) {
+    if (connected === value) return;
+    connected = value;
+    for (const listener of statusListeners) listener(value);
+}
+
+export function subscribeToRealtimeStatus(listener: (value: boolean) => void) {
+    statusListeners.add(listener);
+    listener(connected);
     return () => {
-        projectListeners?.delete(listener);
-        if (projectListeners?.size) return;
-        listeners.delete(projectId);
-        stopConnections.get(projectId)?.();
-        stopConnections.delete(projectId);
-        const socket = sockets.get(projectId);
-        sockets.delete(projectId);
-        sourceIds.delete(projectId);
-        const pending = pendingEmits.get(projectId);
-        if (pending) clearTimeout(pending);
-        pendingEmits.delete(projectId);
-        pendingReasons.delete(projectId);
-        pendingScopes.delete(projectId);
-        socket?.close(1000, "Project view closed");
+        statusListeners.delete(listener);
     };
 }
 
-function connect(projectId: string) {
-    const sourceId = crypto.randomUUID();
-    sourceIds.set(projectId, sourceId);
-    let attempts = 0;
-    let stopped = false;
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
-
-    const open = () => {
-        if (stopped || !listeners.has(projectId)) return;
-        const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-        const url = new URL(`${protocol}//${window.location.host}/api/realtime`);
-        url.searchParams.set("projectId", projectId);
-        let socket: WebSocket;
-        try {
-            socket = new WebSocket(url);
-        } catch {
-            retryTimer = setTimeout(open, Math.min(1000 * 2 ** attempts++, 30000));
-            return;
-        }
-        sockets.set(projectId, socket);
-        socket.addEventListener("open", () => { attempts = 0; });
-        socket.addEventListener("message", (event) => {
-            try {
-                const message = JSON.parse(String(event.data)) as RealtimeMessage;
-                if (message.type === "project.changed" && message.sourceId === sourceIds.get(projectId)) return;
-                for (const callback of listeners.get(projectId) ?? []) callback(message);
-            } catch {
-                // Ignore malformed server messages and keep the connection alive.
-            }
-        });
-        socket.addEventListener("close", () => {
-            if (sockets.get(projectId) === socket) sockets.delete(projectId);
-            if (stopped || !listeners.has(projectId)) return;
-            const delay = Math.min(1000 * 2 ** attempts++, 30000) + Math.random() * 500;
-            retryTimer = setTimeout(open, delay);
-        });
-        socket.addEventListener("error", () => socket.close());
-    };
-
-    open();
-    return () => {
-        stopped = true;
-        if (retryTimer) clearTimeout(retryTimer);
-        const socket = sockets.get(projectId);
-        sockets.delete(projectId);
-        socket?.close(1000, "Project view closed");
-    };
+function hasListeners() {
+    return notificationListeners.size > 0 || projectListeners.size > 0;
 }
 
-export function notifyProjectChanged(projectId: string, reason: "change" | "membership" = "change", scope: "board" | "labels" | "members" = "board") {
-    if (pendingEmits.has(projectId)) {
-        if (reason === "membership") pendingReasons.set(projectId, reason);
-        if (scope !== "board") pendingScopes.set(projectId, scope);
+function dispatch(message: RealtimeMessage) {
+    if (message.type === "notifications.changed" || message.type === "notifications.sync") {
+        for (const callback of notificationListeners) callback(message);
         return;
     }
-    pendingReasons.set(projectId, reason);
-    pendingScopes.set(projectId, scope);
+    if (message.projectId) {
+        for (const callback of projectListeners.get(message.projectId) ?? []) callback(message);
+        return;
+    }
+    for (const callbacks of projectListeners.values()) {
+        for (const callback of callbacks) callback(message);
+    }
+}
+
+function flushProjectChange(projectId: string) {
+    if (socket?.readyState !== WebSocket.OPEN || !sourceId || !joinedProjects.has(projectId)) return;
+    const change = pendingChanges.get(projectId);
+    if (!change) return;
+    pendingChanges.delete(projectId);
+    socket.send(JSON.stringify({
+        type: "project.changed",
+        projectId,
+        eventId: crypto.randomUUID(),
+        sourceId,
+        ...change,
+    }));
+}
+
+function connect() {
+    if (stopped || !hasListeners() || socket) return;
+    sourceId = crypto.randomUUID();
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const endpoint = process.env.NODE_ENV === "development"
+        ? `${protocol}//${window.location.hostname}:3002/api/realtime`
+        : `${protocol}//${window.location.host}/api/realtime`;
+    let nextSocket: WebSocket;
+    try {
+        nextSocket = new WebSocket(endpoint);
+    } catch {
+        scheduleReconnect();
+        return;
+    }
+    socket = nextSocket;
+    nextSocket.addEventListener("open", () => {
+        if (socket !== nextSocket) return;
+        attempts = 0;
+        setConnected(true);
+        for (const projectId of projectListeners.keys()) {
+            nextSocket.send(JSON.stringify({ type: "project.subscribe", projectId }));
+        }
+    });
+    nextSocket.addEventListener("message", (event) => {
+        try {
+            const message = JSON.parse(String(event.data)) as RealtimeMessage;
+            if (message.type === "project.changed" && message.sourceId === sourceId) return;
+            if (message.type === "sync" && message.projectId) {
+                joinedProjects.add(message.projectId);
+                flushProjectChange(message.projectId);
+            }
+            dispatch(message);
+        } catch {
+            // Ignore malformed server messages and keep the shared connection alive.
+        }
+    });
+    nextSocket.addEventListener("close", () => {
+        if (socket !== nextSocket) return;
+        socket = null;
+        sourceId = null;
+        joinedProjects.clear();
+        setConnected(false);
+        scheduleReconnect();
+    });
+    nextSocket.addEventListener("error", () => nextSocket.close());
+}
+
+function scheduleReconnect() {
+    if (stopped || !hasListeners() || retryTimer) return;
+    const delay = Math.min(1000 * 2 ** attempts++, 30_000) + Math.random() * 500;
+    retryTimer = setTimeout(() => {
+        retryTimer = undefined;
+        connect();
+    }, delay);
+}
+
+function releaseIfUnused() {
+    if (hasListeners()) return;
+    stopped = true;
+    if (retryTimer) clearTimeout(retryTimer);
+    retryTimer = undefined;
+    socket?.close(1000, "Realtime subscriptions closed");
+    socket = null;
+    sourceId = null;
+    joinedProjects.clear();
+    setConnected(false);
+    for (const timer of pendingEmits.values()) clearTimeout(timer);
+    pendingEmits.clear();
+    pendingChanges.clear();
+    notificationUserId = null;
+    stopped = false;
+}
+
+export function subscribeToProject(projectId: string, listener: Listener) {
+    let listeners = projectListeners.get(projectId);
+    if (!listeners) {
+        listeners = new Set();
+        projectListeners.set(projectId, listeners);
+        connect();
+        if (socket?.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: "project.subscribe", projectId }));
+        }
+    }
+    listeners.add(listener);
+    return () => {
+        const current = projectListeners.get(projectId);
+        current?.delete(listener);
+        if (current?.size) return;
+        projectListeners.delete(projectId);
+        joinedProjects.delete(projectId);
+        if (socket?.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: "project.unsubscribe", projectId }));
+        }
+        const timer = pendingEmits.get(projectId);
+        if (timer) clearTimeout(timer);
+        pendingEmits.delete(projectId);
+        pendingChanges.delete(projectId);
+        releaseIfUnused();
+    };
+}
+
+export function subscribeToNotifications(userId: string, listener: Listener) {
+    if (notificationUserId && notificationUserId !== userId) {
+        const previousSocket = socket;
+        socket = null;
+        sourceId = null;
+        joinedProjects.clear();
+        setConnected(false);
+        previousSocket?.close(1000, "Authenticated user changed");
+    }
+    notificationUserId = userId;
+    notificationListeners.add(listener);
+    connect();
+    return () => {
+        notificationListeners.delete(listener);
+        releaseIfUnused();
+    };
+}
+
+export function notifyProjectChanged(
+    projectId: string,
+    reason: "change" | "membership" = "change",
+    scope: "board" | "labels" | "members" | "comments" = "board",
+) {
+    const previous = pendingChanges.get(projectId);
+    pendingChanges.set(projectId, {
+        reason: reason === "membership" || previous?.reason === "membership" ? "membership" : "change",
+        scope: scope === "board" ? previous?.scope ?? "board" : scope,
+    });
+    const existingTimer = pendingEmits.get(projectId);
+    if (existingTimer) clearTimeout(existingTimer);
     const timer = setTimeout(() => {
         pendingEmits.delete(projectId);
-        const socket = sockets.get(projectId);
-        const sourceId = sourceIds.get(projectId);
-        if (socket?.readyState !== WebSocket.OPEN || !sourceId) return;
-        const eventReason = pendingReasons.get(projectId) ?? "change";
-        pendingReasons.delete(projectId);
-        const scope = pendingScopes.get(projectId) ?? "board";
-        pendingScopes.delete(projectId);
-        socket.send(JSON.stringify({ type: "project.changed", eventId: crypto.randomUUID(), sourceId, reason: eventReason, scope }));
+        flushProjectChange(projectId);
     }, 80);
     pendingEmits.set(projectId, timer);
+}
+
+function resyncOnReturn() {
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+    dispatch({ type: "notifications.sync" });
+    dispatch({ type: "sync" });
+}
+
+if (typeof window !== "undefined") {
+    window.addEventListener("online", resyncOnReturn);
+    document.addEventListener("visibilitychange", resyncOnReturn);
 }

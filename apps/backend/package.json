@@ -22,7 +22,6 @@
     "test:e2e": "jest --config ./test/jest-e2e.json"
   },
   "dependencies": {
-    "project-column-icons": "workspace:*",
     "@nestjs/common": "^11.0.1",
     "@nestjs/config": "^4",
     "@nestjs/core": "^11.0.1",
@@ -36,7 +35,9 @@
     "class-validator": "^0.15.1",
     "drizzle-kit": "^0.31.10",
     "drizzle-orm": "^0.45.2",
+    "ioredis": "^6.1.1",
     "pg": "^8.23.0",
+    "project-column-icons": "workspace:*",
     "reflect-metadata": "^0.2.2",
     "resend": "^6.41.0",
     "rxjs": "^7.8.1"

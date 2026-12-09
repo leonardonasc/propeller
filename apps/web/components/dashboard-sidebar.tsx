@@ -76,12 +76,31 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(initialCollapsed);
   const [hasUserToggledSidebar, setHasUserToggledSidebar] = useState(false);
   const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const mobileMoreRef = useRef<HTMLDivElement>(null);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [userMenuPosition, setUserMenuPosition] = useState<{ left: number; top: number; width: number } | null>(null);
   const userMenuButtonRef = useRef<HTMLButtonElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [pinnedProjects, setPinnedProjects] = useState<{ id: string; name: string }[]>([]);
+
+  useEffect(() => {
+    if (!isMoreOpen) return;
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !mobileMoreRef.current?.contains(event.target)) setIsMoreOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsMoreOpen(false);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isMoreOpen]);
+
+  useEffect(() => setIsMoreOpen(false), [pathname]);
 
   const { data: session } = authClient.useSession();
   const userName = session?.user.name ?? "Meu perfil";
@@ -457,7 +476,7 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
             </Link>;
           })}
           <div className="flex justify-center"><NotificationCenter compact /></div>
-          <div className="relative flex justify-center">
+          <div ref={mobileMoreRef} className="relative flex justify-center">
             {isMoreOpen && <div className="absolute bottom-full right-0 mb-2 w-48 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-xl">
               {[...otherMenuItems, ...(isAdmin ? [{ label: "Administração", href: "/admin", icon: ShieldCheck }] : [])].map(({ label, href, icon: Icon }) => <Link key={href} href={href} onClick={() => setIsMoreOpen(false)} className="flex items-center gap-2 rounded-md px-2.5 py-2 text-sm text-muted-foreground hover:bg-secondary hover:text-foreground"><Icon size={16} />{label}</Link>)}
               <Link href="/settings" aria-disabled="true" onClick={(event) => event.preventDefault()} className="flex items-center gap-2 rounded-md px-2.5 py-2 text-sm text-muted-foreground/50"><Settings size={16} />Configurações</Link>

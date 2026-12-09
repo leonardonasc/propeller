@@ -41,6 +41,7 @@ export async function inviteProjectMember(projectId: string, email: string) {
     if (!response.ok) {
         throw new Error(await responseError(response, "Não foi possível enviar o convite."));
     }
+    notifyProjectChanged(projectId, "change", "members");
     return projectMembersSchema.shape.invitations.element.parse(await response.json());
 }
 

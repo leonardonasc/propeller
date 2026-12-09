@@ -1,9 +1,10 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom";
 import DatePicker from "react-datepicker";
 import "../../../../datepicker.css";
-import { Activity, ChevronDown, LoaderCircle, MessageSquare, Paperclip, Pencil, Search, Send, Tag, Trash2, X, Check } from "lucide-react"
+import { Activity, CalendarDays, ChevronDown, CheckCircle2, Flag, ListTodo, LoaderCircle, MessageSquare, Paperclip, Pencil, Plus, Search, Send, Tag, Trash2, UserRound, X, Check } from "lucide-react"
 import { addTaskLabel, createTaskComment, deleteTaskComment, getTask, getTaskActivities, getTaskComments, removeTaskLabel, TaskConflictError, updateTask, updateTaskComment } from "../../../../src/services/tasks";
 import type { Task, TaskActivity, TaskComment, UpdateTaskInput } from "../../../../src/schemas/tasks";
 import type { ProjectLabel } from "../../../../src/schemas/project-labels";
@@ -13,6 +14,8 @@ import { authClient } from "../../../../../lib/auth-client";
 import { UserAvatar } from "../../../../../components/user-avatar";
 import type { ProjectColumn } from "../../../../src/schemas/project";
 import ProjectLabelBadge from "./project-label-badge";
+import { Select } from "../../../../src/components/select";
+import { subscribeToProject } from "../../../../src/realtime/project-realtime";
 
 export type TaskStatus = string
 export interface TaskFormData {
@@ -69,7 +72,23 @@ function formatTimelineDate(date: Date) {
     return new Intl.DateTimeFormat("pt-BR", {
         dateStyle: "medium",
         timeStyle: "short",
+        timeZone: "America/Sao_Paulo",
     }).format(date)
+}
+
+function formatCompletedAt(date: Date) {
+    const datePart = new Intl.DateTimeFormat("pt-BR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        timeZone: "America/Sao_Paulo",
+    }).format(date)
+    const timePart = new Intl.DateTimeFormat("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "America/Sao_Paulo",
+    }).format(date)
+    return `${datePart} às ${timePart}`
 }
 
 function formatActivityDate(value: string | null) {
@@ -150,6 +169,9 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
     const [taskConflict, setTaskConflict] = useState<Task | null>(null)
     const [updatingLabelId, setUpdatingLabelId] = useState<string | null>(null)
     const [updatingAssigneeId, setUpdatingAssigneeId] = useState<string | null>(null)
+    const [isAssigneePickerOpen, setIsAssigneePickerOpen] = useState(false)
+    const [assigneePickerPosition, setAssigneePickerPosition] = useState<{ top: number; left: number; width: number } | null>(null)
+    const assigneePickerTriggerRef = useRef<HTMLButtonElement>(null)
     const [assigneeSearch, setAssigneeSearch] = useState("")
     const isEditing = Boolean(task)
     const descriptionLimit = getTaskDescriptionLimit(plan)
@@ -159,9 +181,18 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
         assignee.name.toLocaleLowerCase("pt-BR").includes(assigneeSearch.trim().toLocaleLowerCase("pt-BR")),
     )
     const currentAssignees = task?.assignees ?? []
+
+    useEffect(() => {
+        if (!isAssigneePickerOpen) return
+        const onPointerDown = (event: PointerEvent) => {
+            if (event.target instanceof Element && !event.target.closest("[data-assignee-picker]")) setIsAssigneePickerOpen(false)
+        }
+        document.addEventListener("pointerdown", onPointerDown)
+        return () => document.removeEventListener("pointerdown", onPointerDown)
+    }, [isAssigneePickerOpen])
     const createdActivity = activities.find((activity) => activity.action === "created")
     const createdAtLabel = task
-        ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(task.createdAt)
+        ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(task.createdAt)
         : null
     const descriptionDraftKey = userId
         ? getDescriptionDraftKey(userId, projectId, task?.id ?? "new")
@@ -206,6 +237,8 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
         setHasCommentDraft(false)
         setEditingCommentId(null); setEditingText("");
         setIsLabelPickerOpen(false)
+        setIsAssigneePickerOpen(false)
+        setAssigneeSearch("")
         setUpdatingLabelId(null)
         if (commentDraftKey) {
             try {
@@ -295,11 +328,23 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
             event.preventDefault();
             if (confirmTaskDelete) setConfirmTaskDelete(false);
             else if (commentToDelete) setCommentToDelete(null);
+                            else if (isAssigneePickerOpen) setIsAssigneePickerOpen(false);
             else requestClose();
         };
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
-    }, [open, confirmTaskDelete, commentToDelete, isEditing, isTitleEditing, task, form.title, form.description, form.status, form.priority, form.dueDate, initialColumnId, columns, requestClose]);
+        }, [open, confirmTaskDelete, commentToDelete, isAssigneePickerOpen, isEditing, isTitleEditing, task, form.title, form.description, form.status, form.priority, form.dueDate, initialColumnId, columns, requestClose]);
+
+    useEffect(() => {
+        if (!open || !task) return;
+        return subscribeToProject(projectId, (message) => {
+            if (message.scope !== "comments") return;
+            void Promise.all([
+                getTaskComments(projectId, task.id).then(setComments),
+                getTaskActivities(projectId, task.id).then(setActivities),
+            ]).catch(() => toast.error("N\u00e3o foi possível atualizar a atividade da tarefa."));
+        });
+    }, [open, projectId, task?.id]);
 
     if (!open) return null
     const timelineEntries: TimelineEntry[] = [
@@ -719,22 +764,24 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
             </header>
             <div className="grid min-h-0 flex-1 md:grid-cols-[1.2fr_0.88fr]">
                 <form onSubmit={handleSubmit} className="flex min-h-0 flex-col overflow-y-auto p-5 sm:p-7">
-                    <h2 id="task-modal-title" className="mb-2 text-xl font-semibold">{isEditing ? "Editar tarefa" : "Nova tarefa"}</h2>
+                    <h2 id="task-modal-title" className="sr-only">{task?.title ?? "Nova tarefa"}</h2>
                     {task && createdAtLabel ? (
-                        <p className="mb-5 text-xs text-muted-foreground">
-                            {createdActivity?.author?.name
-                                ? `Criada por ${createdActivity.author.name} em ${createdAtLabel}`
-                                : `Criada em ${createdAtLabel}`}
-                        </p>
+                        <div className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                            <p>
+                                {createdActivity?.author?.name
+                                    ? `Criada por ${createdActivity.author.name} em ${createdAtLabel}`
+                                    : `Criada em ${createdAtLabel}`}
+                            </p>
+                            {task.completedAt && <p className="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-success"><CheckCircle2 size={13} aria-hidden="true" />Esta tarefa foi concluída em {formatCompletedAt(task.completedAt)}</p>}
+                        </div>
                     ) : <div className="mb-5" />}
                     <div className="space-y-2">
-                        <label htmlFor="task-title" className="text-sm font-medium">Título</label>
                         {task && !isTitleEditing ? (
-                            <button id="task-title" type="button" onClick={() => setIsTitleEditing(true)} disabled={Boolean(taskConflict)} className="block w-full break-words rounded-lg border border-transparent px-3.5 py-3 text-left text-base font-semibold [overflow-wrap:anywhere] transition hover:border-border hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed">
+                            <button id="task-title" type="button" onClick={() => setIsTitleEditing(true)} disabled={Boolean(taskConflict)} className="block w-full break-words rounded-lg border border-transparent px-1 py-1 text-left text-xl font-semibold [overflow-wrap:anywhere] transition hover:border-border hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed">
                                 <span className="sr-only">Editar título: </span>{task.title}
                             </button>
                         ) : (
-                            <input id="task-title" autoFocus={Boolean(task)} required maxLength={500} value={form.title} onChange={(e) => setForm((v) => ({...v,title:e.target.value}))} onBlur={() => { if (cancelTitleEdit.current) { cancelTitleEdit.current = false; return; } if (task && isTitleEditing) void finishTitleEditing(); }} onKeyDown={(event) => {
+                            <input id="task-title" aria-label={task ? "Editar título da tarefa" : "Título"} autoComplete="off" autoFocus={Boolean(task)} required maxLength={500} value={form.title} onChange={(e) => setForm((v) => ({...v,title:e.target.value}))} onBlur={() => { if (cancelTitleEdit.current) { cancelTitleEdit.current = false; return; } if (task && isTitleEditing) void finishTitleEditing(); }} onKeyDown={(event) => {
                                 if (task && event.key === "Enter") { event.preventDefault(); void finishTitleEditing(); }
                                 if (task && event.key === "Escape") { event.preventDefault(); cancelTitleEdit.current = true; setForm((current) => ({ ...current, title: task.title })); setIsTitleEditing(false); }
                             }} placeholder="Ex.: Criar página de login" className="w-full rounded-lg border border-input bg-background px-3.5 py-3 text-base font-medium outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"/>
@@ -744,9 +791,14 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                         <span>Outra pessoa alterou esta tarefa. Suas mudanças locais foram mantidas, mas ainda não foram salvas.</span>
                         <button type="button" onClick={loadConflictingTask} className="shrink-0 rounded-md border border-border px-2.5 py-1.5 font-medium hover:bg-secondary">Carregar alterações</button>
                     </div>}
-                    <section className="mt-5 space-y-3">
+                    <div className="mt-5 space-y-0 divide-y divide-border border-y border-border">
+                        <div className="flex items-center justify-between gap-4 py-2.5 text-xs"><span className="flex items-center gap-2 text-muted-foreground"><ListTodo size={14}/>Coluna</span><Select id="task-status" aria-label="Coluna" value={form.status} onValueChange={(status) => { setForm((v) => ({...v,status})); autosaveField("status", status); }} options={columns.map((column) => ({ value: column.id, label: column.name }))} size="sm" className="max-w-[65%]" /></div>
+                        <div className="flex items-center justify-between gap-4 py-2.5 text-xs"><span className="flex items-center gap-2 text-muted-foreground"><Flag size={14}/>Prioridade</span><Select id="task-priority" aria-label="Prioridade" value={form.priority} onValueChange={(value) => { const priority = value as TaskFormData["priority"]; setForm((v) => ({...v,priority})); autosaveField("priority", priority); }} options={[{ value: "low", label: "Baixa" }, { value: "medium", label: "Média" }, { value: "high", label: "Alta" }]} size="sm" className="max-w-[65%]" /></div>
+                        <div className="flex items-center justify-between gap-4 py-2.5 text-xs"><label htmlFor="task-due-date" className="flex items-center gap-2 text-muted-foreground"><CalendarDays size={14}/>Data de entrega</label><div className="flex max-w-[65%] items-center gap-2"><DatePicker id="task-due-date" autoComplete="off" selected={form.dueDate} onChange={(date: Date | null) => { setForm((v) => ({...v,dueDate:date})); autosaveField("dueDate", date); }} dateFormat="dd/MM/yyyy" placeholderText="Selecione uma data" className="w-full rounded-lg border border-input bg-background px-3 py-1.5 text-xs font-normal"/><button type="button" onClick={() => { setForm((v) => ({...v,dueDate:null})); autosaveField("dueDate", null); }} className="text-xs text-muted-foreground hover:text-primary">Limpar</button></div></div>
+                    </div>
+                    <section className="mt-3 border-b border-border py-2">
                         <div className="flex items-center justify-between gap-3">
-                            <h3 className="flex items-center gap-2 text-sm font-semibold"><Tag size={15}/>Etiquetas</h3>
+                            <h3 className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><Tag size={14}/>Etiquetas</h3>
                             {isEditing && projectLabels.length > 0 && <button type="button" onClick={() => setIsLabelPickerOpen((current) => !current)} aria-expanded={isLabelPickerOpen} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground">{isLabelPickerOpen ? "Concluir" : "Adicionar"}<ChevronDown size={13} className={isLabelPickerOpen ? "rotate-180 transition-transform" : "transition-transform"}/></button>}
                         </div>
                         {isEditing ? <>
@@ -767,23 +819,19 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                                 </div>}
                         </> : <p className="text-xs text-muted-foreground">Salve a tarefa antes de associar etiquetas.</p>}
                     </section>
-                    <section className="mt-5 space-y-3">
-                        <div className="flex items-center justify-between gap-3">
-                            <h3 className="text-sm font-semibold">Responsáveis</h3>
-                            {isEditing && <span className="text-xs text-muted-foreground">{currentAssignees.length}</span>}
-                        </div>
+                    <section className="mt-0 py-2">
                         {isEditing ? <>
-                            {currentAssignees.length > 0 ? (
-                                <div className="flex flex-wrap gap-1.5">
-                                    {currentAssignees.map((assignee) => (
-                                        <button key={assignee.id} type="button" onClick={() => void toggleAssignee(assignee.id)} disabled={updatingAssigneeId !== null} aria-label={`Remover ${assignee.name} dos responsáveis`} className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs transition hover:bg-secondary disabled:opacity-60">
-                                            <UserAvatar name={assignee.name} image={assignee.image} className="size-5 rounded-full text-[8px]" />
-                                            {assignee.name}
-                                            {updatingAssigneeId === assignee.id ? <LoaderCircle size={11} className="animate-spin" /> : <X size={11} />}
-                                        </button>
-                                    ))}
+                            <div className="flex items-center justify-between gap-3">
+                                <h3 className="flex shrink-0 items-center gap-2 text-xs font-medium text-muted-foreground"><UserRound size={14}/>Responsáveis</h3>
+                                <div className="flex min-w-0 items-center gap-2">
+                                {currentAssignees.length > 0 ? <div className="flex -space-x-2">{currentAssignees.slice(0, 5).map((assignee) => <span key={assignee.id} title={assignee.name} className="rounded-full ring-2 ring-card"><UserAvatar name={assignee.name} image={assignee.image} className="size-7 rounded-full text-[9px]" /></span>)}{currentAssignees.length > 5 && <span className="grid size-7 place-items-center rounded-full bg-secondary text-[10px] ring-2 ring-card">+{currentAssignees.length - 5}</span>}</div> : <p className="text-xs text-muted-foreground">Sem responsáveis</p>}
+                <button ref={assigneePickerTriggerRef} data-assignee-picker type="button" aria-label="Adicionar ou remover responsáveis" aria-expanded={isAssigneePickerOpen} onClick={() => {
+                    const rect = assigneePickerTriggerRef.current?.getBoundingClientRect();
+                    if (rect) setAssigneePickerPosition({ top: Math.min(rect.bottom + 8, window.innerHeight - 300), left: Math.max(8, Math.min(rect.left, window.innerWidth - 280)), width: 272 });
+                    setIsAssigneePickerOpen((open) => !open);
+                }} className="grid size-7 place-items-center rounded-md border border-border text-muted-foreground hover:bg-secondary"><Plus size={14}/></button>
                                 </div>
-                            ) : <p className="text-xs text-muted-foreground">Sem responsáveis.</p>}
+                                {isAssigneePickerOpen && assigneePickerPosition && typeof document !== "undefined" && createPortal(<div data-assignee-picker style={{ position: "fixed", top: assigneePickerPosition.top, left: assigneePickerPosition.left, width: assigneePickerPosition.width }} className="z-[100] rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-xl">
                             {userId && availableAssignees.some((assignee) => assignee.id === userId) && (
                                 <button type="button" onClick={() => void toggleAssignee(userId)} disabled={updatingAssigneeId !== null} className="text-xs font-medium text-primary hover:underline disabled:opacity-50">
                                     {currentAssignees.some((assignee) => assignee.id === userId) ? "Remover minha atribuição" : "Atribuir a mim"}
@@ -804,6 +852,7 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                                     </button>
                                 })}
                                 {matchingAssignees.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">Nenhum membro encontrado.</p>}
+                            </div></div>, document.body)}
                             </div>
                         </> : <p className="text-xs text-muted-foreground">Crie a tarefa antes de atribuir responsáveis.</p>}
                     </section>
@@ -834,21 +883,7 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                             {isEditing && savedDescription.length > descriptionLimit && <p className="text-xs text-warning">A descrição salva excede o limite do seu plano. Você pode atualizar os demais campos sem alterá-la.</p>}
                         </>}
                     </section>
-                    <section className="mt-6 space-y-3 border-t border-border pt-5">
-                        <div className="flex items-center justify-between gap-3">
-                            <div><h3 className="text-sm font-semibold">Anexos</h3><p className="mt-0.5 text-xs text-muted-foreground">Disponível em breve</p></div>
-                            <button type="button" disabled title="Disponível em breve" className="inline-flex cursor-not-allowed items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-medium text-muted-foreground opacity-60"><Paperclip size={14}/>Anexar arquivo</button>
-                        </div>
-                        <div aria-hidden="true" className="space-y-2 rounded-lg border border-dashed border-border p-3">
-                            <div className="h-3 w-2/3 animate-pulse rounded bg-muted"/>
-                            <div className="h-3 w-1/2 animate-pulse rounded bg-muted"/>
-                        </div>
-                    </section>
-                    <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                        <label className="space-y-2 text-sm font-medium">Coluna<select id="task-status" value={form.status} onChange={(e) => { setForm((v) => ({...v,status:e.target.value})); autosaveField("status", e.target.value); }} className="select-control block w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal">{columns.map((column) => <option key={column.id} value={column.id}>{column.name}</option>)}</select></label>
-                        <label className="space-y-2 text-sm font-medium">Prioridade<select id="task-priority" value={form.priority} onChange={(e) => { const priority = e.target.value as TaskFormData["priority"]; setForm((v) => ({...v,priority})); autosaveField("priority", priority); }} className="select-control block w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"><option value="low">Baixa</option><option value="medium">Média</option><option value="high">Alta</option></select></label>
-                        <div className="space-y-2 text-sm font-medium sm:col-span-2"><label htmlFor="task-due-date">Data de entrega</label><div className="flex items-center gap-3"><DatePicker id="task-due-date" selected={form.dueDate} onChange={(date: Date | null) => { setForm((v) => ({...v,dueDate:date})); autosaveField("dueDate", date); }} dateFormat="dd/MM/yyyy" placeholderText="Selecione uma data" className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm font-normal"/><button type="button" onClick={() => { setForm((v) => ({...v,dueDate:null})); autosaveField("dueDate", null); }} className="text-sm text-muted-foreground hover:text-primary">Limpar</button></div></div>
-                    </div>
+                    <div className="mt-5 flex items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground"><Paperclip size={14}/><span className="font-medium text-foreground">Anexos</span><span>Em breve</span></div>
                     {!isEditing && <div className="mt-7 flex justify-end border-t border-border pt-5"><button type="submit" disabled={!form.title.trim() || updatingLabelId !== null} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition hover:brightness-110 disabled:opacity-50">Criar tarefa</button></div>}
                 </form>
                 <aside className="flex min-h-[260px] min-w-0 flex-col border-t border-border bg-background/40 md:min-h-0 md:border-l md:border-t-0">

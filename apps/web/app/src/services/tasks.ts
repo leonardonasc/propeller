@@ -294,7 +294,9 @@ export async function createTaskComment(projectId: string, taskId: string, conte
         method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content }),
     });
     if (!response.ok) throw new Error("Não foi possível adicionar o comentário");
-    return taskCommentSchema.parse(await response.json());
+    const comment = taskCommentSchema.parse(await response.json());
+    notifyProjectChanged(projectId, "change", "comments");
+    return comment;
 }
 
 export async function updateTaskComment(projectId: string, taskId: string, commentId: string, content: string): Promise<TaskComment> {
@@ -302,10 +304,13 @@ export async function updateTaskComment(projectId: string, taskId: string, comme
         method: "PATCH", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content }),
     });
     if (!response.ok) throw new Error("Não foi possível editar o comentário");
-    return taskCommentSchema.parse(await response.json());
+    const comment = taskCommentSchema.parse(await response.json());
+    notifyProjectChanged(projectId, "change", "comments");
+    return comment;
 }
 
 export async function deleteTaskComment(projectId: string, taskId: string, commentId: string) {
     const response = await fetch(`${API_BASE_PATH}/projects/${projectId}/tasks/${taskId}/comments/${commentId}`, { method: "DELETE", credentials: "include" });
+    if (response.ok) notifyProjectChanged(projectId, "change", "comments");
     if (!response.ok) throw new Error("Não foi possível excluir o comentário");
 }
