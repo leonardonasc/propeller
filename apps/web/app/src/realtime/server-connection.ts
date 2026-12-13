@@ -49,7 +49,7 @@ export async function attachRealtimeConnection(socket: WebSocket, cookie: string
             }
             if (message.type !== "project.changed" || !joinedProjects.has(message.projectId ?? "") || !message.eventId || !message.sourceId) return;
             if (!/^[\w-]{1,64}$/.test(message.eventId) || !/^[\w-]{1,64}$/.test(message.sourceId)) return;
-            const scope = message.scope === "labels" || message.scope === "members" || message.scope === "comments"
+            const scope = message.scope === "labels" || message.scope === "members" || message.scope === "comments" || message.scope === "agenda"
                 ? message.scope
                 : "board";
             await publishProjectChange(message.projectId!, {

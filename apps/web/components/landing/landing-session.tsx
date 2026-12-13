@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "../../lib/auth-client";
 
@@ -13,9 +13,15 @@ const LandingSessionContext = createContext<{
 export function LandingSessionProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { data: session, isPending } = authClient.useSession();
+  const [isHydrated, setIsHydrated] = useState(false);
+
+  useEffect(() => {
+    setIsHydrated(true);
+  }, []);
+
   const value = {
-    session: session ?? null,
-    isPending,
+    session: isHydrated ? session ?? null : null,
+    isPending: !isHydrated || isPending,
     start: () => router.push(session ? "/dashboard" : "/login"),
   };
   return <LandingSessionContext.Provider value={value}>{children}</LandingSessionContext.Provider>;

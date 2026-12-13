@@ -225,6 +225,13 @@
       "when": 1796400000000,
       "tag": "0033_task_assignees_and_completion",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797090000000,
+      "tag": "0034_agenda_sharing_categories_reminders",
+      "breakpoints": true
     }
   ]
 }

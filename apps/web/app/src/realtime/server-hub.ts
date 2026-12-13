@@ -5,7 +5,7 @@ type ProjectChange = {
     eventId: string;
     sourceId: string;
     reason: "change" | "membership";
-    scope: "board" | "labels" | "members" | "comments";
+    scope: "board" | "labels" | "members" | "comments" | "agenda";
 };
 type ProjectSocket = { cookie: string; pendingAccessCheck: boolean };
 
@@ -91,7 +91,7 @@ function handleMessage(channel: string, rawMessage: string) {
             const eventId = typeof payload.eventId === "string" ? payload.eventId : "";
             const sourceId = typeof payload.sourceId === "string" ? payload.sourceId : "";
             if (!eventId) return;
-            const scope = payload.scope === "labels" || payload.scope === "members" || payload.scope === "comments"
+            const scope = payload.scope === "labels" || payload.scope === "members" || payload.scope === "comments" || payload.scope === "agenda"
                 ? payload.scope
                 : "board";
             if (payload.reason === "membership") {

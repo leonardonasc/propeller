@@ -11,8 +11,8 @@
   --card-foreground: #20201e;
   --popover: #ffffff;
   --popover-foreground: #17181c;
-  --primary: #315eff;
-  --primary-text: #315eff;
+  --primary: #3158bf;
+  --primary-text: #3158bf;
   --primary-foreground: #ffffff;
   --secondary: #e9eaee;
   --secondary-foreground: #33343a;
@@ -26,6 +26,54 @@
   --success: #27845e;
   --warning: #b45309;
   --danger: #b91c1c;
+  --button-primary: #3158bf;
+  --button-primary-hover: #294ba7;
+  --button-primary-active: #213d8c;
+  --button-primary-foreground: #ffffff;
+  --button-secondary-bg: #e9eaee;
+  --button-secondary-fg: #33343a;
+  --button-secondary-border: #d3d5dc;
+  --button-destructive-bg: #fce9e8;
+  --button-destructive-hover: #f7d8d5;
+  --danger-foreground: #ffffff;
+}
+
+#main-app[data-theme="cream"] {
+  color-scheme: light;
+  --workspace-outer: #F5F0E6;
+  --sidebar-surface: #EAE3D5;
+  --column-surface: #F5F0E6;
+  --background: #F5F0E6;
+  --foreground: #302D27;
+  --card: #FFFCF5;
+  --card-foreground: #302D27;
+  --popover: #FFFCF5;
+  --popover-foreground: #302D27;
+  --primary: #79563D;
+  --primary-text: #79563D;
+  --primary-foreground: #FFFCF5;
+  --secondary: #EADFD0;
+  --secondary-foreground: #302D27;
+  --muted: #EFE9DD;
+  --muted-foreground: #72695C;
+  --accent: #EADFD0;
+  --accent-foreground: #5E402C;
+  --border: #D9D0BE;
+  --input: #CEC3AF;
+  --ring: #79563D;
+  --success: #3E7656;
+  --warning: #875B2E;
+  --danger: #A34E48;
+  --button-primary: #79563D;
+  --button-primary-hover: #5E402C;
+  --button-primary-active: #4D3525;
+  --button-primary-foreground: #FFFCF5;
+  --button-secondary-bg: #EFE9DD;
+  --button-secondary-fg: #302D27;
+  --button-secondary-border: #D9D0BE;
+  --button-destructive-bg: #F6E5E0;
+  --button-destructive-hover: #EFD5CE;
+  --danger-foreground: #FFFCF5;
 }
 
 /* Midnight retains the existing blue dark palette and its stored "night" id. */
@@ -41,7 +89,7 @@
   --card-foreground: #f8fafc;
   --popover: #0d1424;
   --popover-foreground: #f8fafc;
-  --primary: #315eff;
+  --primary: #3c65d4;
   --primary-text: #60a5fa;
   --primary-foreground: #ffffff;
   --secondary: #151e30;
@@ -56,6 +104,16 @@
   --success: #34d399;
   --warning: #fbbf24;
   --danger: #f87171;
+  --button-primary: #315ed2;
+  --button-primary-hover: #294fb4;
+  --button-primary-active: #23449d;
+  --button-primary-foreground: #ffffff;
+  --button-secondary-bg: #151e30;
+  --button-secondary-fg: #e2e8f0;
+  --button-secondary-border: #26354e;
+  --button-destructive-bg: color-mix(in srgb, var(--danger) 18%, transparent);
+  --button-destructive-hover: color-mix(in srgb, var(--danger) 29%, transparent);
+  --danger-foreground: #17181c;
 }
 
 /* The old "dark" id used a neutral graphite palette. */
@@ -71,7 +129,7 @@
   --card-foreground: #ededf0;
   --popover: #1d1e22;
   --popover-foreground: #ededf0;
-  --primary: #315eff;
+  --primary: #3c65d4;
   --primary-text: #60a5fa;
   --primary-foreground: #ffffff;
   --secondary: #23242a;
@@ -86,6 +144,16 @@
   --success: #59b48b;
   --warning: #facc15;
   --danger: #d66c6c;
+  --button-primary: #f1f2f4;
+  --button-primary-hover: #ffffff;
+  --button-primary-active: #dce0e7;
+  --button-primary-foreground: #17181c;
+  --button-secondary-bg: #23242a;
+  --button-secondary-fg: #ededf0;
+  --button-secondary-border: #383a41;
+  --button-destructive-bg: color-mix(in srgb, var(--danger) 18%, transparent);
+  --button-destructive-hover: color-mix(in srgb, var(--danger) 29%, transparent);
+  --danger-foreground: #17181c;
 }
 
 #main-app[data-theme="system"] { color-scheme: light; }
@@ -101,7 +169,7 @@
     --card-foreground: #ededf0;
     --popover: #1d1e22;
     --popover-foreground: #ededf0;
-    --primary: #315eff;
+    --primary: #3c65d4;
     --primary-text: #60a5fa;
     --primary-foreground: #ffffff;
     --secondary: #23242a;
@@ -116,5 +184,15 @@
     --success: #59b48b;
     --warning: #facc15;
     --danger: #d66c6c;
+    --button-primary: #f1f2f4;
+    --button-primary-hover: #ffffff;
+    --button-primary-active: #dce0e7;
+    --button-primary-foreground: #17181c;
+    --button-secondary-bg: #23242a;
+    --button-secondary-fg: #ededf0;
+    --button-secondary-border: #383a41;
+    --button-destructive-bg: color-mix(in srgb, var(--danger) 18%, transparent);
+    --button-destructive-hover: color-mix(in srgb, var(--danger) 29%, transparent);
+    --danger-foreground: #17181c;
   }
 }

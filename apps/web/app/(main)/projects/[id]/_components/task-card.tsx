@@ -1,6 +1,7 @@
 "use client"
 
 import { Archive, ArchiveRestore, CalendarDays, CircleCheck, Circle } from "lucide-react"
+import { useLayoutEffect, useState } from "react"
 import { useSortable } from "@dnd-kit/sortable"
 import type { Task } from "../../../../src/schemas/tasks"
 import ProjectLabelBadge from "./project-label-badge"
@@ -16,6 +17,7 @@ interface TaskCardProps {
     disableDrag?: boolean
     compact?: boolean
     preview?: boolean
+    initialNow?: number
 }
 
 export default function TaskCard({
@@ -29,7 +31,12 @@ export default function TaskCard({
     disableDrag = false,
     compact = false,
     preview = false,
+    initialNow = 0,
 }: TaskCardProps) {
+    const [now, setNow] = useState(initialNow)
+    useLayoutEffect(() => {
+        if (initialNow > 0) setNow(Date.now())
+    }, [initialNow])
     const {
         attributes,
         listeners,
@@ -109,15 +116,15 @@ export default function TaskCard({
             }}
             className={`group rounded-md border border-border bg-card ${
                 compact ? "p-2.5" : "p-3"
-            } text-foreground transition ${
+            } text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)] transition-[background-color,border-color,box-shadow] ${
                 preview
                     ? ""
-                    : "hover:border-border hover:bg-[var(--popover)]"
+                    : "hover:border-border hover:bg-[var(--popover)] hover:shadow-[0_3px_8px_rgb(0_0_0/0.12)]"
             } ${
                 isDragging && !isOverlay ? "z-10 opacity-0" : ""
             } ${
                 isOverlay
-                    ? "w-full cursor-grabbing shadow-2xl shadow-black/30"
+                    ? "w-full cursor-grabbing shadow-lg shadow-black/25"
                     : preview
                         ? "cursor-default"
                         : "cursor-pointer hover:bg-card"
@@ -236,7 +243,7 @@ export default function TaskCard({
                     compact ? "mt-2" : "mt-3"
                 } flex items-center gap-1.5 border-t border-border pt-2 text-[11px] font-medium ${
                     task.dueDate &&
-                    new Date(task.dueDate) < new Date()
+                    new Date(task.dueDate).getTime() < now
                         ? "text-danger"
                         : "text-muted-foreground"
                 }`}

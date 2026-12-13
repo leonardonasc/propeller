@@ -6,10 +6,10 @@ export type RealtimeMessage = {
     eventId?: string;
     sourceId?: string;
     reason?: "change" | "membership";
-    scope?: "board" | "labels" | "members" | "comments";
+    scope?: "board" | "labels" | "members" | "comments" | "agenda";
 };
 type Listener = (message: RealtimeMessage) => void;
-type ProjectChange = { reason: "change" | "membership"; scope: "board" | "labels" | "members" | "comments" };
+type ProjectChange = { reason: "change" | "membership"; scope: "board" | "labels" | "members" | "comments" | "agenda" };
 
 const projectListeners = new Map<string, Set<Listener>>();
 const notificationListeners = new Set<Listener>();

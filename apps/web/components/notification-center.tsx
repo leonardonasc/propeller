@@ -57,6 +57,12 @@ export function NotificationCenter({ compact = false }: { compact?: boolean }) {
   }
 
   async function openNotification(item: Notification) {
+    if (item.calendarEventId) {
+      setOpen(false);
+      router.push(`/calendar?event=${encodeURIComponent(item.calendarEventId)}`);
+      await markRead(item);
+      return;
+    }
     if (item.invitationId) {
       try {
         const details = await getProjectInvitation(item.invitationId);
@@ -184,7 +190,7 @@ export function NotificationCenter({ compact = false }: { compact?: boolean }) {
                           <span className="block text-sm font-semibold">{item.title}</span>
                           <span className="mt-1 block text-xs leading-5 text-muted-foreground">{item.message}</span>
                           <time className="mt-2 block text-[10px] text-muted-foreground">
-                            {new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.createdAt))}
+                            {new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(new Date(item.createdAt))}
                           </time>
                         </span>
                       </span>

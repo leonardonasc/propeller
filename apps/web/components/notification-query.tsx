@@ -11,6 +11,7 @@ export type Notification = {
   title: string;
   message: string;
   invitationId: string | null;
+  calendarEventId?: string | null;
   createdAt: string;
   readAt: string | null;
 };

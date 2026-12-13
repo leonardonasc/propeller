@@ -14,6 +14,27 @@ export class RealtimePublisherService implements OnModuleDestroy {
     await this.publish(`notifications:${userId}`, { eventId });
   }
 
+  async publishAgendaChanged(projectId: string, eventId = crypto.randomUUID()) {
+    await this.publish(`project:${projectId}`, {
+      eventId,
+      sourceId: 'agenda-api',
+      scope: 'agenda',
+      reason: 'change',
+    });
+  }
+
+  async publishProjectMembershipChanged(
+    projectId: string,
+    eventId = crypto.randomUUID(),
+  ) {
+    await this.publish(`project:${projectId}`, {
+      eventId,
+      sourceId: 'project-api',
+      scope: 'members',
+      reason: 'membership',
+    });
+  }
+
   async onModuleDestroy() {
     if (this.redis) {
       await this.redis.quit().catch(() => this.redis?.disconnect());
@@ -21,7 +42,15 @@ export class RealtimePublisherService implements OnModuleDestroy {
     }
   }
 
-  private async publish(channel: string, payload: { eventId: string }) {
+  private async publish(
+    channel: string,
+    payload: {
+      eventId: string;
+      sourceId?: string;
+      scope?: string;
+      reason?: string;
+    },
+  ) {
     const url = process.env.REDIS_URL ?? process.env.UPSTASH_REDIS_URL;
     if (!url) {
       if (!this.redisUrlMissingLogged) {

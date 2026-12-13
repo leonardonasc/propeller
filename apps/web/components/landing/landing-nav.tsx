@@ -66,7 +66,7 @@ export default function LandingNav() {
             type="button"
             onClick={start}
             disabled={isPending}
-            className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-[13px] font-semibold text-white transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+            className="app-button button-primary inline-flex h-10 items-center gap-2 px-4 text-[13px]"
           >
             {startLabel}
             <ArrowRight size={14} aria-hidden="true" />
@@ -117,7 +117,7 @@ export default function LandingNav() {
                 start();
               }}
               disabled={isPending}
-              className="mt-4 inline-flex h-11 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-white disabled:opacity-60"
+              className="app-button button-primary mt-4 inline-flex h-11 items-center justify-center gap-2 px-4"
             >
               {startLabel}
               <ArrowRight size={15} aria-hidden="true" />

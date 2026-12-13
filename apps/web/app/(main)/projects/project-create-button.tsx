@@ -8,6 +8,7 @@ import ProjectModal, {
     type ProjectFormData,
 } from "./[id]/_components/project-modal"
 import { createProject } from "../../src/services/projects-client"
+import { Button } from "../_components/button"
 
 export default function ProjectCreateButton({ disabled = false }: { disabled?: boolean }) {
     const router = useRouter()
@@ -27,15 +28,15 @@ export default function ProjectCreateButton({ disabled = false }: { disabled?: b
 
     return (
         <>
-            <button
+            <Button
                 type="button"
                 onClick={() => setIsOpen(true)} disabled={disabled}
                 title={disabled ? "Arquive um projeto para liberar uma vaga" : undefined}
-                className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-md shadow-primary/20 transition hover:-translate-y-0.5 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                className="h-10 px-4"
             >
                 <Plus size={16} />
                 Novo projeto
-            </button>
+            </Button>
 
             <ProjectModal
                 open={isOpen}

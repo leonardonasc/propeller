@@ -25,7 +25,7 @@ import { toast } from "sonner";
 
 import { authClient } from "../lib/auth-client";
 import Link from "next/link";
-import { ThemePicker } from "./theme-picker";
+import { SIDEBAR_COLLAPSED_STORAGE_KEY } from "./preference-keys";
 import { API_BASE_PATH } from "../app/src/services/api";
 import { UserAvatar } from "./user-avatar";
 import { NotificationCenter } from "./notification-center";
@@ -42,7 +42,7 @@ const navigationItems = [
     icon: FolderKanban,
   },
   {
-    label: "Calendário",
+    label: "Agenda",
     href: "/calendar",
     icon: CalendarDays,
   },
@@ -50,7 +50,6 @@ const navigationItems = [
     label: "Configurações",
     href: "/settings",
     icon: Settings,
-    disabled: true,
   },
 ];
 
@@ -66,8 +65,6 @@ const otherMenuItems = [
     icon: Crosshair
   }
 ]
-
-const SIDEBAR_COLLAPSED_STORAGE_KEY = "propeller.sidebar.collapsed";
 
 export function DashboardSidebar({ initialCollapsed = false }: { initialCollapsed?: boolean }) {
   const pathname = usePathname();
@@ -101,6 +98,17 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
   }, [isMoreOpen]);
 
   useEffect(() => setIsMoreOpen(false), [pathname]);
+
+  useEffect(() => {
+    const syncSidebarPreference = (event: Event) => {
+      const collapsed = (event as CustomEvent<boolean>).detail;
+      if (typeof collapsed !== "boolean") return;
+      setIsSidebarCollapsed(collapsed);
+      setHasUserToggledSidebar(true);
+    };
+    window.addEventListener("propeller:sidebar-preference", syncSidebarPreference);
+    return () => window.removeEventListener("propeller:sidebar-preference", syncSidebarPreference);
+  }, []);
 
   const { data: session } = authClient.useSession();
   const userName = session?.user.name ?? "Meu perfil";
@@ -167,6 +175,7 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
     document.cookie = `${SIDEBAR_COLLAPSED_STORAGE_KEY}=${next}; max-age=31536000; path=/; samesite=lax`;
     setHasUserToggledSidebar(true);
     setIsSidebarCollapsed(next);
+    window.dispatchEvent(new CustomEvent("propeller:sidebar-preference", { detail: next }));
   };
 
   const toggleUserMenu = () => {
@@ -255,7 +264,6 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
           <User size={15} /><span>Meu perfil</span>
         </Link>
       </div>
-      <div className="mb-1.5 flex flex-col gap-1.5 border-b border-border pb-1.5"><ThemePicker /></div>
       <button type="button" onClick={handleLogout} disabled={isLoggingOut} className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2.5 text-left text-xs font-medium text-muted-foreground transition hover:bg-danger/10 hover:text-danger disabled:cursor-wait disabled:opacity-50">
         <LogOut size={15} /><span>{isLoggingOut ? "Saindo..." : "Sair da conta"}</span>
       </button>
@@ -268,7 +276,7 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
       <aside
         className={[
           "fixed inset-y-0 left-0 z-50 hidden w-56 shrink-0 flex-col overflow-y-auto md:flex",
-          "m-2 border border-border bg-[var(--sidebar-surface)] px-3 py-4 text-card-foreground md:m-0 md:overflow-x-hidden md:rounded-lg",
+          "m-2 border border-border bg-[var(--sidebar-surface)] px-3 py-4 text-card-foreground md:inset-y-1.5 md:left-1.5 md:m-0 md:overflow-x-hidden md:rounded-lg",
           hasUserToggledSidebar ? "transition-transform duration-300 ease-out md:transition-[width] md:duration-300 md:ease-in-out" : "transition-none",
           "md:static md:translate-x-0",
           isSidebarCollapsed ? "md:w-14 md:px-0" : "md:w-56",
@@ -326,16 +334,16 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
           </p>
 
           <div className="space-y-0.5">
-            {navigationItems.map(({ label, href, icon: Icon, disabled }) => {
-              const isActive = pathname === href;
+            {navigationItems.map(({ label, href, icon: Icon }) => {
+              const isActive = pathname === href || (href === "/projects" && pathname.startsWith("/projects/"));
 
               return (
                 <button
                   type="button"
                   key={href}
                   onClick={() => handleNavigation(href)}
-                  disabled={disabled}
                   aria-label={label}
+                  aria-current={isActive ? "page" : undefined}
                   title={isSidebarCollapsed ? label : undefined}
                   className={[
                     "group flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] transition",
@@ -343,9 +351,6 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
                     isActive
                       ? "bg-primary/10 font-medium text-foreground hover:bg-primary/15"
                       : "text-muted-foreground hover:bg-secondary hover:text-foreground",
-                    disabled
-                      ? "cursor-not-allowed opacity-50"
-                      : "",
                   ].join(" ")}
                 >
                   <Icon
@@ -479,7 +484,7 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
           <div ref={mobileMoreRef} className="relative flex justify-center">
             {isMoreOpen && <div className="absolute bottom-full right-0 mb-2 w-48 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-xl">
               {[...otherMenuItems, ...(isAdmin ? [{ label: "Administração", href: "/admin", icon: ShieldCheck }] : [])].map(({ label, href, icon: Icon }) => <Link key={href} href={href} onClick={() => setIsMoreOpen(false)} className="flex items-center gap-2 rounded-md px-2.5 py-2 text-sm text-muted-foreground hover:bg-secondary hover:text-foreground"><Icon size={16} />{label}</Link>)}
-              <Link href="/settings" aria-disabled="true" onClick={(event) => event.preventDefault()} className="flex items-center gap-2 rounded-md px-2.5 py-2 text-sm text-muted-foreground/50"><Settings size={16} />Configurações</Link>
+              <Link href="/settings" onClick={() => setIsMoreOpen(false)} aria-current={pathname === "/settings" ? "page" : undefined} className={`flex items-center gap-2 rounded-md px-2.5 py-2 text-sm transition ${pathname === "/settings" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}><Settings size={16} />Configurações</Link>
             </div>}
             <button type="button" aria-expanded={isMoreOpen} onClick={() => setIsMoreOpen((open) => !open)} className={`flex min-h-11 min-w-12 flex-col items-center justify-center gap-0.5 rounded-md text-[10px] transition ${isMoreOpen ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}><MoreHorizontal size={17} /><span>Mais</span></button>
           </div>

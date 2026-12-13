@@ -1,16 +1,17 @@
-import { Bricolage_Grotesque, IBM_Plex_Mono } from "next/font/google";
+import localFont from "next/font/local";
 
-export const displayFont = Bricolage_Grotesque({
-  subsets: ["latin"],
+export const displayFont = localFont({
+  src: "./fonts/GeistVF.woff",
   display: "swap",
-  variable: "--font-display",
+  variable: "--font-geist",
+  weight: "100 900",
 });
 
-export const monoFont = IBM_Plex_Mono({
-  subsets: ["latin"],
+export const monoFont = localFont({
+  src: "./fonts/GeistMonoVF.woff",
   display: "swap",
-  weight: ["400", "500"],
-  variable: "--font-mono",
+  variable: "--font-geist-mono",
+  weight: "100 900",
 });
 
 export const fontVariables = `${displayFont.variable} ${monoFont.variable}`;

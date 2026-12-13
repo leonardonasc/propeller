@@ -567,6 +567,23 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
         );
 
       await tx
+        .update(schema.calendarReminders)
+        .set({ cancelledAt: new Date() })
+        .where(
+          and(
+            eq(schema.calendarReminders.userId, memberId),
+            isNull(schema.calendarReminders.cancelledAt),
+            inArray(
+              schema.calendarReminders.eventId,
+              tx
+                .select({ id: schema.calendarEvents.id })
+                .from(schema.calendarEvents)
+                .where(eq(schema.calendarEvents.projectId, projectId)),
+            ),
+          ),
+        );
+
+      await tx
         .delete(schema.taskAssignees)
         .where(
           and(
@@ -616,6 +633,7 @@ export class ProjectsService implements OnModuleInit, OnModuleDestroy {
       return { success: true };
     });
     await this.realtime?.publishNotificationChanged(memberId);
+    await this.realtime?.publishProjectMembershipChanged(projectId);
     return result;
   }
 

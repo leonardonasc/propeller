@@ -31,11 +31,13 @@ import {
 import {
     Archive,
     ArchiveRestore,
+    ArrowLeft,
     ArrowRight,
     CheckCheck,
     ChevronLeft,
     CircleCheck,
     Filter,
+    Search,
     Info,
     Check,
     SignalLow,
@@ -89,6 +91,8 @@ import { showProjectDeletionToast } from "../../_components/project-deletion-toa
 import ProjectLabelsModal from "./project-labels-modal";
 import ProjectMembersModal from "./project-members-modal";
 import ProjectLabelBadge from "./project-label-badge";
+import { Button } from "../../../_components/button";
+import { UnderlineTabs } from "../../../_components/underline-tabs";
 import type { ProjectLabel } from "../../../../src/schemas/project-labels";
 import {
     getProjectLabels,
@@ -137,6 +141,7 @@ type ColumnView = Project["columns"][number] & {
 interface ProjectWorkspaceProps {
     project: Project;
     isPremium: boolean;
+    initialNow: number;
 }
 
 const ColumnIconPickerModal = dynamic<ProjectColumnIconPickerModalProps>(
@@ -802,6 +807,7 @@ function TaskColumn({
         <section
             ref={setNodeRef}
             style={{
+                borderTopColor: column.color,
                 transform: transform
                     ? `translate3d(${transform.x}px, ${transform.y}px, 0) scaleX(${transform.scaleX}) rotate(${isDragging ? "-2deg" : "0deg"}) scaleY(${transform.scaleY})`
                     : undefined,
@@ -810,7 +816,7 @@ function TaskColumn({
             id={`column-panel-${column.id}`}
             role="region"
             aria-label={`Coluna ${column.name}`}
-            className={`flex h-fit max-h-full w-[min(88vw,17.5rem)] max-w-full shrink-0 min-h-0 min-w-0 cursor-auto flex-col rounded-lg border p-2.5 transition-colors md:w-[17.5rem] ${isOver
+            className={`flex h-fit max-h-full w-[min(88vw,17.5rem)] max-w-full shrink-0 min-h-0 min-w-0 cursor-auto flex-col rounded-md border border-t-2 p-2.5 transition-colors md:w-[17.5rem] ${isOver
                 ? "border-primary/60 bg-primary/5"
                 : "border-border bg-[var(--column-surface)]"
                 } ${isDragging ? "relative z-10 opacity-0" : ""} md:flex`}
@@ -856,6 +862,7 @@ interface BoardPanPointer {
 export default function ProjectWorkspace({
     project,
     isPremium,
+    initialNow,
 }: ProjectWorkspaceProps) {
     const router = useRouter();
     const queryClient = useQueryClient();
@@ -873,13 +880,12 @@ export default function ProjectWorkspace({
         (option) => option.kind === "color" && option.enabled,
     );
     const [taskView, setTaskView] = useState<"board" | "archived">("board");
-    const [isArchiveMenuOpen, setIsArchiveMenuOpen] = useState(false);
     const [isHeaderActionsOpen, setIsHeaderActionsOpen] = useState(false);
-    const archiveMenuRef = useRef<HTMLDivElement>(null);
     const [selectedLabelIds, setSelectedLabelIds] = useState<string[]>([]);
     const [assignedToMeOnly, setAssignedToMeOnly] = useState(false);
     const [archivedTab, setArchivedTab] = useState<"tasks" | "columns">("tasks");
     const [archivedSearch, setArchivedSearch] = useState("");
+    const [archivedSort, setArchivedSort] = useState<"newest" | "due" | "name-asc" | "name-desc">("newest");
     const [columnTaskFiltersByProject, setColumnTaskFiltersByProject] =
         useState<Record<string, Record<string, ColumnTaskFilters>>>({});
     const columnTaskFilters = columnTaskFiltersByProject[project.id] ?? {};
@@ -954,29 +960,6 @@ export default function ProjectWorkspace({
                 : { ...current, [project.id]: nextProjectFilters };
         });
     }, [availableLabelIds, project.id, projectLabelsQuery.data]);
-    useEffect(() => {
-        if (!isArchiveMenuOpen) return;
-
-        function handlePointerDown(event: PointerEvent) {
-            if (
-                event.target instanceof Node &&
-                !archiveMenuRef.current?.contains(event.target)
-            ) {
-                setIsArchiveMenuOpen(false);
-            }
-        }
-
-        function handleKeyDown(event: KeyboardEvent) {
-            if (event.key === "Escape") setIsArchiveMenuOpen(false);
-        }
-
-        document.addEventListener("pointerdown", handlePointerDown);
-        document.addEventListener("keydown", handleKeyDown);
-        return () => {
-            document.removeEventListener("pointerdown", handlePointerDown);
-            document.removeEventListener("keydown", handleKeyDown);
-        };
-    }, [isArchiveMenuOpen]);
     const tasks = taskQuery.data ?? [];
     const taskOrderRevision = useRef(0);
     const taskReordering = useRef(false);
@@ -999,7 +982,7 @@ export default function ProjectWorkspace({
         });
     }
     useEffect(() => subscribeToProject(project.id, (message) => {
-        if (message.scope === "comments") return;
+        if (message.scope === "comments" || message.scope === "agenda") return;
         const receivedRevision = taskOrderRevision.current;
         void getProject(project.id).then((updatedProject) => {
             if (taskReordering.current || taskMutationInFlight.current || receivedRevision !== taskOrderRevision.current) {
@@ -1205,8 +1188,20 @@ export default function ProjectWorkspace({
     );
     const archivedTaskCount = filteredArchivedTasks.length;
     const searchQuery = archivedSearch.trim().toLocaleLowerCase("pt-BR");
-    const searchedArchivedTasks = filteredArchivedTasks.filter((task) => task.title.toLocaleLowerCase("pt-BR").includes(searchQuery));
-    const searchedArchivedColumns = archivedColumns.filter((column) => column.name.toLocaleLowerCase("pt-BR").includes(searchQuery));
+    const searchedArchivedTasks = filteredArchivedTasks
+        .filter((task) => task.title.toLocaleLowerCase("pt-BR").includes(searchQuery))
+        .sort((first, second) => {
+            if (archivedSort === "name-asc") return first.title.localeCompare(second.title, "pt-BR", { sensitivity: "base" });
+            if (archivedSort === "name-desc") return second.title.localeCompare(first.title, "pt-BR", { sensitivity: "base" });
+            if (archivedSort === "due") return (first.dueDate?.getTime() ?? Number.MAX_SAFE_INTEGER) - (second.dueDate?.getTime() ?? Number.MAX_SAFE_INTEGER);
+            return (second.archivedAt?.getTime() ?? 0) - (first.archivedAt?.getTime() ?? 0);
+        });
+    const searchedArchivedColumns = archivedColumns
+        .filter((column) => column.name.toLocaleLowerCase("pt-BR").includes(searchQuery))
+        .sort((first, second) => (archivedSort === "name-desc" ? -1 : 1) * first.name.localeCompare(second.name, "pt-BR", { sensitivity: "base" }));
+    const activeArchivedSort = archivedTab === "tasks"
+        ? archivedSort
+        : archivedSort === "name-desc" ? "name-desc" : "name-asc";
     const completingColumn = columns.find((column) => column.id === columnToCompleteAll);
     const completingTaskCount = columnToCompleteAll
         ? tasksByStatus[columnToCompleteAll]?.filter((task) => !task.completedAt).length ?? 0
@@ -1444,7 +1439,6 @@ export default function ProjectWorkspace({
 
     function selectTaskView(view: "board" | "archived") {
         setTaskView(view);
-        setIsArchiveMenuOpen(false);
     }
 
     function openCreateModal(columnId?: string) {
@@ -2169,29 +2163,25 @@ export default function ProjectWorkspace({
     }
 
     return (
-        <div className="flex min-h-0 flex-1 flex-col gap-3 text-foreground">
-            <header className="flex min-h-10 shrink-0 items-center justify-between gap-1 border-b border-border/80 pb-2">
-                <div className="flex min-w-0 items-center gap-1.5">
+        <div className={`flex min-w-0 flex-col gap-3 text-foreground ${taskView === "board" ? "min-h-0 flex-1" : ""}`}>
+            <header className="flex min-h-12 shrink-0 items-center justify-between gap-3 rounded-md border border-border/80 bg-card/70 px-2.5 py-1.5 sm:px-3">
+                <div className="flex min-w-0 items-center gap-2.5">
                     <Link
                         href="/projects"
                         aria-label="Voltar para projetos"
-                        title="Voltar para projetos"
-                        className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground"
+                        className="grid size-9 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                        <ChevronLeft size={18} aria-hidden="true" />
+                        <ArrowLeft size={19} aria-hidden="true" />
                     </Link>
-                    <h1
-                        title={currentProject.name}
-                        className="min-w-0 truncate text-lg font-semibold tracking-tight sm:text-xl"
-                    >
-                        {currentProject.name}
-                    </h1>
+                    <div className="min-w-0">
+                        <h1 title={currentProject.name} className="truncate text-base font-semibold leading-5 tracking-tight sm:text-lg">{currentProject.name}</h1>
+                    </div>
                 </div>
                 <div className="relative shrink-0">
                     <button type="button" aria-label="Mais ações do projeto" aria-expanded={isHeaderActionsOpen} onClick={() => setIsHeaderActionsOpen((open) => !open)} className="grid size-9 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:bg-secondary md:hidden">
                         <MoreHorizontal size={18} aria-hidden="true" />
                     </button>
-                    <div className={`${isHeaderActionsOpen ? "flex" : "hidden"} absolute right-0 top-full z-[90] mt-2 flex-col gap-1 rounded-xl border border-border bg-popover p-2 shadow-xl md:static md:mt-0 md:flex md:flex-row md:items-center md:gap-1 md:border-0 md:bg-transparent md:p-0 md:shadow-none`}>
+                    <div className={`${isHeaderActionsOpen ? "flex" : "hidden"} absolute right-0 top-full z-[90] mt-2 flex-col gap-1 rounded-lg border border-border bg-popover p-2 shadow-lg md:static md:mt-0 md:flex md:flex-row md:items-center md:gap-1 md:border-0 md:bg-transparent md:p-0 md:shadow-none`}>
                     {taskQuery.isFetching && !taskQuery.isPending && (
                         <span
                             role="status"
@@ -2227,53 +2217,6 @@ export default function ProjectWorkspace({
                     >
                         <UserRoundCheck size={16} aria-hidden="true" />
                     </button>
-                    <div ref={archiveMenuRef} className="relative">
-                        <button
-                            type="button"
-                            aria-label="Itens arquivados"
-                            aria-haspopup="menu"
-                            aria-expanded={isArchiveMenuOpen}
-                            aria-controls={`project-archive-menu-${project.id}`}
-                            title="Itens arquivados"
-                            onClick={() =>
-                                setIsArchiveMenuOpen((isOpen) => !isOpen)
-                            }
-                            className="grid size-10 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground"
-                        >
-                            <Archive size={16} aria-hidden="true" />
-                        </button>
-                        {isArchiveMenuOpen && (
-                            <div
-                                id={`project-archive-menu-${project.id}`}
-                                role="menu"
-                                className="absolute right-0 top-full z-[80] mt-2 w-60 rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-xl"
-                            >
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => selectTaskView("archived")}
-                                    className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition hover:bg-secondary"
-                                >
-                                    <span className="flex items-center gap-2">
-                                        <ArchiveRestore size={15} aria-hidden="true" />
-                                        Tarefas e colunas
-                                    </span>
-                                    <span className="rounded bg-secondary px-1.5 py-0.5 text-xs">
-                                        {archivedTaskCount + archivedColumns.length}
-                                    </span>
-                                </button>
-                                <Link
-                                    role="menuitem"
-                                    href="/projects?archived=true"
-                                    onClick={() => setIsArchiveMenuOpen(false)}
-                                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm transition hover:bg-secondary"
-                                >
-                                    <Archive size={15} aria-hidden="true" />
-                                    Projetos arquivados
-                                </Link>
-                            </div>
-                        )}
-                    </div>
                     <NotificationCenter />
                     {isOwner && (
                         <button
@@ -2342,6 +2285,12 @@ export default function ProjectWorkspace({
                             </button>
                         </div>
                     )}
+                    <div className="shrink-0">
+                        <UnderlineTabs label="Visualização do projeto" items={[
+                            { id: "board", label: "Quadro", count: visibleColumns.length, selected: taskView === "board", onSelect: () => selectTaskView("board"), panelId: "project-board-panel" },
+                            { id: "archived", label: "Arquivados", count: archivedTaskCount + archivedColumns.length, selected: taskView === "archived", onSelect: () => selectTaskView("archived"), panelId: "project-archive-panel" },
+                        ]} />
+                    </div>
                     <DndContext
                         id="project-workspace-dnd"
                         sensors={sensors}
@@ -2362,14 +2311,18 @@ export default function ProjectWorkspace({
                         >
                         <div
                             ref={boardScrollRef}
+                            role="tabpanel"
+                            id={taskView === "board" ? "project-board-panel" : "project-archive-panel"}
+                            aria-labelledby={taskView === "board" ? "tab-board" : "tab-archived"}
+                            tabIndex={0}
                             onPointerDown={handleBoardPointerDown}
                             onPointerMove={handleBoardPointerMove}
                             onPointerUp={handleBoardPointerUp}
                             onPointerCancel={handleBoardPointerUp}
                             onLostPointerCapture={handleBoardPointerUp}
                             className={`${taskView === "board"
-                                ? "flex min-h-0 min-w-0 flex-1 items-start gap-3 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-4 md:gap-3"
-                                : "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pb-3"} ${taskView === "board" && hasHorizontalBoardOverflow ? "cursor-grab" : ""} ${isBoardPanning ? "cursor-grabbing select-none" : ""}`}
+                                ? "flex min-h-0 min-w-0 flex-1 items-start gap-3 overflow-x-auto overflow-y-hidden overscroll-x-contain pt-3 pb-4 md:gap-3"
+                            : "flex min-w-0 w-full flex-col overflow-visible pb-3"} ${taskView === "board" && hasHorizontalBoardOverflow ? "cursor-grab" : ""} ${isBoardPanning ? "cursor-grabbing select-none" : ""}`}
                         >
                             {(taskView === "board" ? visibleColumns : []).map((column) => {
                                 const columnTasks = filteredTasksByStatus[column.id] ?? [];
@@ -2401,7 +2354,7 @@ export default function ProjectWorkspace({
                                 ref={headerActivatorRef}
                                 onPointerDown={onHeaderPointerDown}
                                 tabIndex={isColumnSortable ? -1 : undefined}
-                                className={`relative z-30 mb-4 flex items-center justify-between gap-2 px-1 py-1 ${isColumnSortable ? "cursor-grab active:cursor-grabbing" : ""}`}
+                                className={`relative z-30 mb-2.5 flex items-center justify-between gap-2 border-b border-border/75 px-1 pb-2.5 pt-1 ${isColumnSortable ? "cursor-grab active:cursor-grabbing" : ""}`}
                             >
                                 {isEditingColumnName ? (
                                     <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -2513,12 +2466,13 @@ export default function ProjectWorkspace({
                                 items={columnTasks.map((task) => task.id)}
                                 strategy={verticalListSortingStrategy}
                             >
-                                <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+                                <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain pr-1">
                                     {columnTasks.length > 0 ? (
                                         columnTasks.map((task) => (
                                             <TaskCard
                                                 key={task.id}
                                                 task={task}
+                                                initialNow={initialNow}
                                                 onEdit={openEditModal}
                                                 onComplete={(item) => void changeTaskStatus(item, true)}
                                                 onReopen={(item) => void changeTaskStatus(item, false)}
@@ -2527,8 +2481,8 @@ export default function ProjectWorkspace({
                                             />
                                         ))
                                     ) : (
-                                        <div className="flex min-h-28 flex-col items-center justify-center rounded-lg border border-dashed border-border px-4 py-6 text-center">
-                                            <p className="text-xs text-muted-foreground">
+                                        <div className="flex min-h-24 flex-col items-start justify-center rounded-md border border-dashed border-border/80 bg-background/40 px-3 py-4 text-left">
+                                            <p className="text-xs leading-5 text-muted-foreground">
                                                 {isColumnFiltered
                                                     ? "Nenhuma tarefa corresponde aos filtros desta coluna."
                                                     : tasks.length === 0
@@ -2540,17 +2494,17 @@ export default function ProjectWorkspace({
                                 </div>
                             </SortableContext>
                             {taskView === "board" && (
-                                <div className="mt-2 shrink-0">
+                                <div className="mt-2 shrink-0 border-t border-dashed border-border/80 pt-2">
                                     {quickCreateColumnId === column.id ? (
                                         <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); void submitQuickCreate(); }}>
                                             <input autoFocus aria-label="Título da nova tarefa" maxLength={500} value={quickCreateTitle} onChange={(event) => setQuickCreateTitle(event.target.value)} placeholder="Digite o título da tarefa" className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus:border-primary" onKeyDown={(event) => { if (event.key === "Escape") { setQuickCreateColumnId(null); setQuickCreateTitle(""); } }} />
                                             <div className="flex justify-end gap-2">
                                                 <button type="button" onClick={() => { setQuickCreateColumnId(null); setQuickCreateTitle(""); }} className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-secondary">Cancelar</button>
-                                                <button type="submit" disabled={!quickCreateTitle.trim() || isQuickCreating} className="rounded-md bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground disabled:opacity-50">Adicionar</button>
+                                                <Button type="submit" size="sm" loading={isQuickCreating} disabled={!quickCreateTitle.trim() || isQuickCreating}>Adicionar</Button>
                                             </div>
                                         </form>
                                     ) : (
-                                        <button type="button" onClick={() => startQuickCreate(column.id)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted-foreground transition hover:bg-secondary hover:text-foreground">
+                                        <button type="button" onClick={() => startQuickCreate(column.id)} className="button-ghost flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors">
                                             <Plus size={15} aria-hidden="true" /> Adicionar tarefa
                                         </button>
                                     )}
@@ -2561,54 +2515,80 @@ export default function ProjectWorkspace({
                         </TaskColumn>;
                             })}
                             {taskView === "archived" && (
-                                <section aria-label="Itens arquivados do projeto" className="flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card p-4 sm:p-5">
-                                    <div className="mb-3 flex shrink-0 items-center justify-between gap-2 px-1 py-1">
-                                        <div className="flex min-w-0 items-center gap-2">
-                                            <button type="button" aria-label="Voltar ao quadro" title="Voltar ao quadro" onClick={() => selectTaskView("board")} className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground">
-                                                <ChevronLeft size={17} aria-hidden="true" />
-                                            </button>
-                                            <h2 className="flex items-center gap-2 text-sm font-semibold"><Archive size={16} aria-hidden="true" />Arquivados</h2>
-                                        </div>
-                                        <span className="rounded-md bg-secondary px-2 py-0.5 text-xs text-muted-foreground">{archivedTaskCount + archivedColumns.length}</span>
+                                <section aria-label="Itens arquivados do projeto" className="w-full min-w-0 pb-4">
+                                    <header className="border-b border-border pb-4 pt-1">
+                                        <h2 className="text-lg font-semibold tracking-tight">Arquivados</h2>
+                                        <p className="mt-1 text-sm text-muted-foreground">Restaure tarefas e colunas para continuar o trabalho.</p>
+                                    </header>
+                                    <UnderlineTabs label="Tipo de item arquivado" items={[
+                                        { id: "tasks", label: "Tarefas", count: archivedTaskCount, selected: archivedTab === "tasks", onSelect: () => setArchivedTab("tasks"), panelId: "project-archive-items-panel" },
+                                        { id: "columns", label: "Colunas", count: archivedColumns.length, selected: archivedTab === "columns", onSelect: () => setArchivedTab("columns"), panelId: "project-archive-items-panel" },
+                                    ]} />
+                                    <div className="flex flex-wrap items-center gap-3 border-b border-border py-3">
+                                        <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md border border-input bg-background px-3 text-muted-foreground focus-within:border-primary sm:max-w-md">
+                                            <Search size={15} aria-hidden="true" />
+                                            <input type="search" aria-label={archivedTab === "tasks" ? "Buscar tarefa arquivada" : "Buscar coluna arquivada"} placeholder={archivedTab === "tasks" ? "Buscar tarefa" : "Buscar coluna"} value={archivedSearch} onChange={(event) => setArchivedSearch(event.target.value)} className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground" />
+                                        </label>
+                                        <Select
+                                            aria-label="Ordenar itens arquivados"
+                                            size="sm"
+                                            value={activeArchivedSort}
+                                            onValueChange={(value) => setArchivedSort(value as typeof archivedSort)}
+                                            options={archivedTab === "tasks" ? [
+                                                { value: "newest", label: "Arquivados recentemente" },
+                                                { value: "due", label: "Prazo mais próximo" },
+                                                { value: "name-asc", label: "Nome: A–Z" },
+                                                { value: "name-desc", label: "Nome: Z–A" },
+                                            ] : [
+                                                { value: "name-asc", label: "Nome: A–Z" },
+                                                { value: "name-desc", label: "Nome: Z–A" },
+                                            ]}
+                                        />
+                                        <span role="status" className="text-xs text-muted-foreground">
+                                            {archivedTab === "tasks" ? searchedArchivedTasks.length : searchedArchivedColumns.length} {archivedTab === "tasks" ? "tarefas" : "colunas"}
+                                        </span>
                                     </div>
-                                    <div role="tablist" aria-label="Tipo de item arquivado" className="mb-4 flex shrink-0 items-center gap-5 border-b border-border px-1">
-                                        <button type="button" role="tab" aria-selected={archivedTab === "tasks"} onClick={() => setArchivedTab("tasks")} className={`relative py-2.5 text-sm ${archivedTab === "tasks" ? "font-medium text-foreground after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:bg-foreground" : "text-muted-foreground hover:text-foreground"}`}>Tarefas <span className="ml-1 text-xs text-muted-foreground">{archivedTaskCount}</span></button>
-                                        <button type="button" role="tab" aria-selected={archivedTab === "columns"} onClick={() => setArchivedTab("columns")} className={`relative py-2.5 text-sm ${archivedTab === "columns" ? "font-medium text-foreground after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:bg-foreground" : "text-muted-foreground hover:text-foreground"}`}>Colunas <span className="ml-1 text-xs text-muted-foreground">{archivedColumns.length}</span></button>
-                                    </div>
-                                    <label className="mb-4 flex h-10 max-w-xl shrink-0 items-center gap-2 rounded-md border border-input bg-background px-3 text-muted-foreground focus-within:border-primary">
-                                        <Filter size={15} aria-hidden="true" />
-                                        <input type="search" aria-label={archivedTab === "tasks" ? "Buscar tarefa arquivada" : "Buscar coluna arquivada"} placeholder={archivedTab === "tasks" ? "Buscar tarefa" : "Buscar coluna"} value={archivedSearch} onChange={(event) => setArchivedSearch(event.target.value)} className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground" />
-                                    </label>
-                                    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
-                                        {archivedTab === "tasks" ? (
-                                            searchedArchivedTasks.length > 0 ? (
-                                                <div className="max-w-3xl space-y-2">
-                                                    {searchedArchivedTasks.map((task) => <TaskCard key={task.id} task={task} onEdit={openEditModal} onRestore={requestRestoreArchivedTask} compact disableDrag />)}
-                                                </div>
-                                            ) : (
-                                                <p className="max-w-3xl rounded-lg border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
-                                                    {archivedTasks.length === 0 ? "Nenhuma tarefa arquivada neste projeto." : "Nenhuma tarefa corresponde à busca e aos filtros atuais."}
-                                                </p>
-                                            )
-                                        ) : searchedArchivedColumns.length > 0 ? (
-                                            <div className="max-w-3xl divide-y divide-border">
-                                                {searchedArchivedColumns.map((column) => {
-                                                    const count = tasksByStatus[column.id]?.length ?? 0;
-                                                    return <article key={column.id} className="flex items-center justify-between gap-3 py-3">
-                                                        <div className="flex min-w-0 items-center gap-2.5">
-                                                            <ProjectColumnIcon iconId={column.iconOptionId} size={16} style={{ color: column.color }} aria-hidden="true" />
-                                                            <span className="truncate text-sm font-medium">{column.name}</span>
-                                                            <span className="rounded bg-secondary px-1.5 py-0.5 text-xs text-muted-foreground">{count}</span>
+                                    <div role="tabpanel" id="project-archive-items-panel" aria-labelledby={`tab-${archivedTab}`} tabIndex={0}>
+                                    {archivedTab === "tasks" ? (
+                                        searchedArchivedTasks.length > 0 ? (
+                                            <div role="list" aria-label="Tarefas arquivadas" className="divide-y divide-border">
+                                                {searchedArchivedTasks.map((task) => (
+                                                    <article role="listitem" key={task.id} className="grid min-w-0 gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center sm:gap-5">
+                                                        <div className="min-w-0">
+                                                            <button type="button" onClick={() => openEditModal(task)} className="block max-w-full break-words text-left text-sm font-medium text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{task.title}</button>
+                                                            {task.labels.length > 0 && <div className="mt-1.5 flex flex-wrap items-center gap-1.5">{task.labels.map((label) => <ProjectLabelBadge key={label.id} label={label} colorOnly />)}</div>}
                                                         </div>
-                                                        {isOwner && <button type="button" onClick={() => void changeColumnArchivedState(column, false)} aria-label={`Restaurar coluna ${column.name}`} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs text-muted-foreground transition hover:bg-secondary hover:text-foreground"><ArchiveRestore size={14} aria-hidden="true" />Restaurar</button>}
-                                                    </article>;
-                                                })}
+                                                        <time dateTime={task.dueDate?.toISOString()} className="text-xs text-muted-foreground">
+                                                            {task.dueDate ? new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${task.dueDate.toISOString().slice(0, 10)}T00:00:00Z`)) : "Sem prazo"}
+                                                        </time>
+                                                        <Button type="button" variant="ghost" size="sm" onClick={() => requestRestoreArchivedTask(task)} className="justify-self-start sm:justify-self-end"><ArchiveRestore size={14} aria-hidden="true" />Restaurar</Button>
+                                                    </article>
+                                                ))}
                                             </div>
                                         ) : (
-                                            <p className="max-w-3xl rounded-lg border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
-                                                {archivedColumns.length === 0 ? "Nenhuma coluna arquivada neste projeto." : "Nenhuma coluna corresponde à busca."}
+                                            <p className="py-10 text-center text-sm text-muted-foreground">
+                                                {archivedTasks.length === 0 ? "Nenhuma tarefa arquivada neste projeto." : "Nenhuma tarefa corresponde à busca e aos filtros atuais."}
                                             </p>
-                                        )}
+                                        )
+                                    ) : searchedArchivedColumns.length > 0 ? (
+                                        <div role="list" aria-label="Colunas arquivadas" className="divide-y divide-border">
+                                            {searchedArchivedColumns.map((column) => {
+                                                const count = archivedTasks.filter((task) => task.status === column.id).length;
+                                                return <article role="listitem" key={column.id} className="flex min-w-0 items-center justify-between gap-3 py-3">
+                                                    <div className="flex min-w-0 items-center gap-2.5">
+                                                        <ProjectColumnIcon iconId={column.iconOptionId} size={17} style={{ color: column.color }} aria-hidden="true" />
+                                                        <span className="break-words text-sm font-medium">{column.name}</span>
+                                                        <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-xs text-muted-foreground">{count}</span>
+                                                    </div>
+                                                    {isOwner && <Button type="button" variant="ghost" size="sm" onClick={() => void changeColumnArchivedState(column, false)} aria-label={`Restaurar coluna ${column.name}`}><ArchiveRestore size={14} aria-hidden="true" />Restaurar</Button>}
+                                                </article>;
+                                            })}
+                                        </div>
+                                    ) : (
+                                        <p className="py-10 text-center text-sm text-muted-foreground">
+                                            {archivedColumns.length === 0 ? "Nenhuma coluna arquivada neste projeto." : "Nenhuma coluna corresponde à busca."}
+                                        </p>
+                                    )}
                                     </div>
                                 </section>
                             )}                            {isOwner && taskView === "board" && (
@@ -2644,6 +2624,7 @@ export default function ProjectWorkspace({
                             ) : activeTask ? (
                                 <TaskCard
                                     task={activeTask}
+                                    initialNow={initialNow}
                                     onEdit={openEditModal}
                                     isOverlay
                                 />

@@ -6,6 +6,8 @@ import AppToaster from "../../components/app-toaster"
 import { WorkspaceTopbar } from "../../components/workspace-topbar"
 import { cookies } from "next/headers";
 import { NotificationPolling } from "../../components/notification-query";
+import { normalizeTheme } from "../../components/theme-options";
+import { SIDEBAR_COLLAPSED_STORAGE_KEY, THEME_STORAGE_KEY } from "../../components/preference-keys";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
@@ -13,16 +15,12 @@ export default async function MainLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const cookieStore = await cookies();
-  const initialSidebarCollapsed = cookieStore.get("propeller.sidebar.collapsed")?.value === "true";
-  const savedTheme = cookieStore.get("propeller-theme")?.value;
-  const initialTheme = savedTheme === "dark"
-    ? "graphite"
-    : savedTheme && ["light", "graphite", "night", "system"].includes(savedTheme)
-      ? savedTheme
-      : "light";
+  const initialSidebarCollapsed = cookieStore.get(SIDEBAR_COLLAPSED_STORAGE_KEY)?.value === "true";
+  const savedTheme = cookieStore.get(THEME_STORAGE_KEY)?.value;
+  const initialTheme = normalizeTheme(savedTheme ?? null);
   return (
-    <div id="main-app" data-theme={initialTheme} className="flex h-dvh gap-2.5 overflow-hidden bg-background p-2.5 text-foreground">
-      <ThemeInitializer />
+    <div id="main-app" data-theme={initialTheme} className="flex h-dvh gap-1.5 overflow-hidden bg-background p-1.5 text-foreground">
+      <ThemeInitializer initialTheme={initialTheme} />
       <NotificationPolling />
       <AppToaster />
       <DashboardSidebar initialCollapsed={initialSidebarCollapsed} />

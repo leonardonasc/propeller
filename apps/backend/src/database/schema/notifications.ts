@@ -1,7 +1,15 @@
 import { relations } from 'drizzle-orm';
-import { index, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import {
+  index,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
 import { user } from './auth.js';
 import { projectInvitations } from './project-members.js';
+import { calendarEvents, calendarReminders } from './calendar.js';
 
 export const notifications = pgTable(
   'notifications',
@@ -14,6 +22,14 @@ export const notifications = pgTable(
       () => projectInvitations.id,
       { onDelete: 'cascade' },
     ),
+    calendarEventId: text('calendar_event_id').references(
+      () => calendarEvents.id,
+      { onDelete: 'set null' },
+    ),
+    calendarReminderId: text('calendar_reminder_id').references(
+      () => calendarReminders.id,
+      { onDelete: 'set null' },
+    ),
     title: text('title').notNull(),
     message: text('message').notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -21,6 +37,9 @@ export const notifications = pgTable(
   },
   (table) => [
     index('notifications_user_created_idx').on(table.userId, table.createdAt),
+    uniqueIndex('notifications_calendar_reminder_unique')
+      .on(table.calendarReminderId)
+      .where(sql`${table.calendarReminderId} is not null`),
   ],
 );
 
