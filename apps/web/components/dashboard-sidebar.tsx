@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  CalendarDays,
   ChevronDown,
   ChevronRight,
   Crosshair,
@@ -40,11 +39,6 @@ const navigationItems = [
     label: "Projetos",
     href: "/projects",
     icon: FolderKanban,
-  },
-  {
-    label: "Agenda",
-    href: "/calendar",
-    icon: CalendarDays,
   },
   {
     label: "Configurações",
@@ -474,7 +468,7 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
 
       <nav aria-label="Navegação móvel" className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 overflow-x-clip rounded-xl border border-border bg-card/95 px-2 py-1.5 shadow-[0_-8px_24px_rgb(0_0_0/0.08)] backdrop-blur md:hidden">
         <div className="grid w-full grid-cols-5 items-center">
-          {navigationItems.filter(({ href }) => ["/dashboard", "/projects", "/calendar"].includes(href)).map(({ label, href, icon: Icon }) => {
+          {navigationItems.filter(({ href }) => ["/dashboard", "/projects"].includes(href)).map(({ label, href, icon: Icon }) => {
             const active = pathname === href || (href === "/projects" && pathname.startsWith("/projects/"));
             return <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-md text-[10px] transition ${active ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>
               <Icon size={17} aria-hidden="true" /><span>{label === "Visão geral" ? "Início" : label}</span>
