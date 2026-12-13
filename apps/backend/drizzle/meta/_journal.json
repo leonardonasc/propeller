@@ -232,6 +232,13 @@
       "when": 1797090000000,
       "tag": "0034_agenda_sharing_categories_reminders",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797124641900,
+      "tag": "0035_curious_hammerhead",
+      "breakpoints": true
     }
   ]
 }
