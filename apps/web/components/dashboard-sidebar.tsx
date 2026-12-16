@@ -3,11 +3,12 @@
 import {
   ChevronDown,
   ChevronRight,
+  Bell,
   Crosshair,
   FolderKanban,
   LayoutDashboard,
   LogOut,
-  MoreHorizontal,
+  Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -19,6 +20,7 @@ import {
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useState } from "react";
+import type { Ref } from "react";
 import { createPortal } from "react-dom";
 import { useRef } from "react";
 import { toast } from "sonner";
@@ -28,11 +30,28 @@ import Link from "next/link";
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from "./preference-keys";
 import { API_BASE_PATH } from "../app/src/services/api";
 import { UserAvatar } from "./user-avatar";
-import { NotificationCenter } from "./notification-center";
+import { useNotifications } from "./notification-query";
+
+function MobileNavigationItem({ icon: Icon, label, active, href, onClick, badge, expanded, buttonRef }: {
+  icon: typeof LayoutDashboard;
+  label: string;
+  active: boolean;
+  href?: string;
+  onClick?: () => void;
+  badge?: number;
+  expanded?: boolean;
+  buttonRef?: Ref<HTMLButtonElement>;
+}) {
+  const className = `relative flex h-12 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-md p-0 text-[10px] leading-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${active ? "text-primary" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`;
+  const contents = <><Icon size={17} aria-hidden="true" className="block size-[17px] shrink-0" /><span className="w-full truncate text-center">{label}</span>{Boolean(badge) && <span aria-label={`${badge} notificações não lidas`} className="absolute right-1 top-0 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[9px] font-bold leading-4 text-primary-foreground">{badge! > 99 ? "99+" : badge}</span>}</>;
+  return href
+    ? <Link href={href} aria-current={active ? "page" : undefined} className={className}>{contents}</Link>
+    : <button ref={buttonRef} type="button" onClick={onClick} aria-expanded={expanded} aria-haspopup="true" aria-controls="mobile-more-sheet" className={className}>{contents}</button>;
+}
 
 const navigationItems = [
   {
-    label: "Visão geral",
+    label: "Início",
     href: "/dashboard",
     icon: LayoutDashboard,
   },
@@ -113,6 +132,8 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
   const userName = session?.user.name ?? "Meu perfil";
   const userPlan = session?.user.plan ?? "free";
   const isAdmin = session?.user.role === "admin";
+  const { query: notificationsQuery } = useNotifications();
+  const unreadNotifications = notificationsQuery.data?.filter((item) => !item.readAt).length ?? 0;
 
   useLayoutEffect(() => {
     const stored = window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY);
@@ -160,7 +181,7 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
     } catch (error) {
       console.error("Logout failed:", error);
       setIsLoggingOut(false);
-      toast.error("NÃ£o foi possÃ­vel sair. Tente novamente.");
+      toast.error("Não foi possível sair. Tente novamente.");
     }
   };
 
@@ -378,6 +399,13 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
                 </button>
               );
             })}
+            <Link href="/notifications" aria-current={pathname === "/notifications" ? "page" : undefined} title={isSidebarCollapsed ? "Notificações" : undefined} className={`group relative flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] transition ${isSidebarCollapsed ? "md:mx-auto md:w-10 md:justify-center md:px-0" : ""} ${pathname === "/notifications" ? "bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>
+              <Bell size={16} className={`block shrink-0 ${pathname === "/notifications" ? "text-primary" : "text-muted-foreground group-hover:text-foreground"}`} />
+              {isSidebarCollapsed && unreadNotifications > 0 && <span aria-label={`${unreadNotifications} notificações não lidas`} className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-[var(--sidebar-surface)]" />}
+              <span className={isSidebarCollapsed ? "md:hidden" : ""}>Notificações</span>
+              {!isSidebarCollapsed && unreadNotifications > 0 && <span className="ml-auto min-w-5 rounded-full bg-primary/10 px-1.5 text-center text-[10px] font-semibold leading-5 text-primary">{unreadNotifications > 99 ? "99+" : unreadNotifications}</span>}
+              {pathname === "/notifications" && !isSidebarCollapsed && <ChevronRight size={14} className={unreadNotifications ? "text-primary" : "ml-auto text-primary"} />}
+            </Link>
           </div>
         </nav>
 
@@ -477,34 +505,37 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
         </div>
       </aside>
 
-      <nav aria-label="Navegação móvel" className="fixed inset-x-3 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] z-40 overflow-x-clip rounded-xl border border-border bg-card/95 px-1.5 py-1.5 shadow-[0_-8px_24px_rgb(0_0_0/0.08)] backdrop-blur md:hidden">
+      <nav aria-label="Navegação móvel" className="fixed inset-x-3 bottom-[calc(var(--mobile-nav-offset)+env(safe-area-inset-bottom))] z-40 rounded-xl border border-border bg-card/95 px-1.5 py-1.5 shadow-[0_-8px_24px_rgb(0_0_0/0.08)] backdrop-blur md:hidden">
         <div className="grid w-full grid-cols-4 items-center">
           {navigationItems.map(({ label, href, icon: Icon }) => {
             const active = pathname === href || (href === "/projects" && pathname.startsWith("/projects/"));
-            return <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-md text-[10px] transition ${active ? "font-medium text-primary" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>
-              <Icon size={17} aria-hidden="true" /><span className="truncate">{label}</span>
-            </Link>;
+            return <MobileNavigationItem key={href} href={href} icon={Icon} label={label} active={active} />;
           })}
-          <div className="flex justify-center"><NotificationCenter compact /></div>
-          <div ref={mobileMoreRef} className="relative flex justify-center">
-            <button ref={mobileMoreButtonRef} type="button" aria-expanded={isMoreOpen} aria-haspopup="dialog" aria-controls="mobile-more-sheet" onClick={() => setIsMoreOpen((open) => !open)} className={`flex min-h-11 min-w-12 flex-col items-center justify-center gap-0.5 rounded-md text-[10px] transition ${isMoreOpen ? "text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}><MoreHorizontal size={17} /><span>Mais</span></button>
+          <MobileNavigationItem href="/notifications" icon={Bell} label="Notificações" active={pathname === "/notifications"} badge={unreadNotifications} />
+          <div ref={mobileMoreRef} className="relative flex h-12 w-full min-w-0">
+            <MobileNavigationItem icon={Menu} label="Menu" active={isMoreOpen} onClick={() => setIsMoreOpen((open) => !open)} expanded={isMoreOpen} buttonRef={mobileMoreButtonRef} />
           </div>
         </div>
       </nav>
       {isMoreOpen && typeof document !== "undefined" && createPortal(
-        <div className="fixed inset-0 z-[70] flex items-end bg-black/35 p-3 pb-[calc(5rem+env(safe-area-inset-bottom))] md:hidden" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsMoreOpen(false); }}>
-          <section id="mobile-more-sheet" data-mobile-more-sheet role="dialog" aria-modal="true" aria-label="Mais opções" className="w-full rounded-2xl border border-border bg-popover p-4 text-popover-foreground shadow-2xl">
-            <div className="mx-auto mb-4 h-1 w-9 rounded-full bg-border" />
-            <div className="grid grid-cols-2 gap-2">
-              <Link href="/account?tab=profile" onClick={() => setIsMoreOpen(false)} className="flex min-h-12 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary"><User size={16} />Minha conta</Link>
-              <Link href="/account?tab=general" onClick={() => setIsMoreOpen(false)} className="flex min-h-12 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary"><Settings size={16} />Configurações</Link>
-              <Link href="/account?tab=appearance" onClick={() => setIsMoreOpen(false)} className="flex min-h-12 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary"><Sun size={16} />Aparência</Link>
-              <Link href="/roadmap" onClick={() => setIsMoreOpen(false)} className="flex min-h-12 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary"><Crosshair size={16} />Roadmap</Link>
-              {isAdmin && <Link href="/admin" onClick={() => setIsMoreOpen(false)} className="flex min-h-12 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary"><ShieldCheck size={16} />Administração</Link>}
+        <div className="fixed inset-0 z-30 bg-background/55 backdrop-blur-[2px] md:hidden" onPointerDown={(event) => { if (event.target === event.currentTarget) setIsMoreOpen(false); }} />,
+        document.getElementById("main-app") ?? document.body,
+      )}
+      {isMoreOpen && typeof document !== "undefined" && createPortal(
+          <section id="mobile-more-sheet" data-mobile-more-sheet aria-label="Menu da conta" className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 max-h-[min(70dvh,34rem)] overflow-y-auto rounded-2xl border border-border bg-popover p-3 text-popover-foreground shadow-2xl md:hidden">
+            <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-border" />
+            <div className="mb-3 flex min-w-0 items-center gap-2.5 border-b border-border pb-3"><UserAvatar name={userName} image={session?.user.image} className="size-9 shrink-0 rounded-full text-xs" /><div className="min-w-0"><strong className="block break-words text-sm font-semibold [overflow-wrap:anywhere]">{userName}</strong><span className="block text-xs text-muted-foreground">{isAdmin ? "Administrador" : "Membro"} · {userPlan === "premium" ? "Premium" : "Free"}</span></div></div>
+            <div className="space-y-0.5">
+              <Link href="/account?tab=profile" onClick={() => setIsMoreOpen(false)} className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium hover:bg-secondary"><User size={17} className="text-muted-foreground" />Minha conta</Link>
+              <Link href="/account?tab=general" onClick={() => setIsMoreOpen(false)} className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium hover:bg-secondary"><Settings size={17} className="text-muted-foreground" />Configurações</Link>
+              <Link href="/account?tab=appearance" onClick={() => setIsMoreOpen(false)} className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium hover:bg-secondary"><Sun size={17} className="text-muted-foreground" />Aparência</Link>
+              <div className="my-1 border-t border-border" />
+              <Link href="/roadmap" onClick={() => setIsMoreOpen(false)} className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium hover:bg-secondary"><Crosshair size={17} className="text-muted-foreground" />Roadmap</Link>
+              {isAdmin && <Link href="/admin" onClick={() => setIsMoreOpen(false)} className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium hover:bg-secondary"><ShieldCheck size={17} className="text-muted-foreground" />Administração</Link>}
             </div>
-          </section>
-        </div>,
-        document.body,
+            <button type="button" onClick={() => { setIsMoreOpen(false); void handleLogout(); }} disabled={isLoggingOut} className="mt-1 flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium text-danger hover:bg-danger/10 disabled:opacity-50"><LogOut size={17} />{isLoggingOut ? "Saindo..." : "Sair da conta"}</button>
+          </section>,
+        document.getElementById("main-app") ?? document.body,
       )}
     </>
   );

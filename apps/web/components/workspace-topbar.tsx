@@ -4,11 +4,11 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { NotificationCenter } from "./notification-center";
 
 const sections: Record<string, string> = {
   "/dashboard": "Visão geral",
   "/projects": "Projetos",
+  "/notifications": "Notificações",
   "/account": "Minha conta",
   "/admin": "Administração",
 };
@@ -33,6 +33,6 @@ export function WorkspaceTopbar() {
       {showBack && <Link href={backHref} aria-label="Voltar" title="Voltar" className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground"><ArrowLeft size={15}/><span>Voltar</span></Link>}
       <p className="truncate rounded-md bg-secondary/60 px-2.5 py-1.5 text-xs font-medium text-muted-foreground"><span className="text-foreground">Propeller</span><span className="mx-2 text-border">/</span>{section}</p>
     </div>
-    <div className="flex shrink-0 items-center gap-2.5"><p className="hidden text-xs text-muted-foreground md:block">{today}</p><div className="rounded-md transition hover:bg-secondary"><NotificationCenter /></div></div>
+    <p className="hidden shrink-0 text-xs text-muted-foreground md:block">{today}</p>
   </div>;
 }

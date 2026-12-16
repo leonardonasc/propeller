@@ -2,7 +2,7 @@
 
 import { Bell, CheckCheck, LoaderCircle, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -12,12 +12,13 @@ import {
 } from "../app/src/services/project-members";
 import type { ProjectInvitation } from "../app/src/schemas/project-members";
 import { API_BASE_PATH } from "../app/src/services/api";
-import { notificationQueryKey, useNotifications, type Notification } from "./notification-query";
+import { useNotifications, type Notification } from "./notification-query";
 
-export function NotificationCenter({ compact = false }: { compact?: boolean }) {
+export function NotificationCenter({ compact = false, navigateOnCompact = false }: { compact?: boolean; navigateOnCompact?: boolean }) {
   const router = useRouter();
+  const pathname = usePathname();
   const queryClient = useQueryClient();
-  const notificationsQuery = useNotifications();
+  const { query: notificationsQuery, queryKey } = useNotifications();
   const items = notificationsQuery.data ?? [];
   const [open, setOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -50,7 +51,7 @@ export function NotificationCenter({ compact = false }: { compact?: boolean }) {
       });
       if (!response.ok) throw new Error();
       const readAt = new Date().toISOString();
-      queryClient.setQueryData<Notification[]>(notificationQueryKey, (current = []) => current.map((entry) => entry.id === item.id ? { ...entry, readAt } : entry));
+      queryClient.setQueryData<Notification[]>(queryKey, (current = []) => current.map((entry) => entry.id === item.id ? { ...entry, readAt } : entry));
     } catch {
       toast.error("Não foi possível atualizar a notificação.");
     }
@@ -83,7 +84,7 @@ export function NotificationCenter({ compact = false }: { compact?: boolean }) {
       setInvitation((current) => current
         ? { ...current, status: updated.status, respondedAt: updated.respondedAt }
         : current);
-      queryClient.setQueryData<Notification[]>(notificationQueryKey, (current = []) => current.map((item) => item.invitationId === invitation.id
+      queryClient.setQueryData<Notification[]>(queryKey, (current = []) => current.map((item) => item.invitationId === invitation.id
         ? { ...item, readAt: updated.respondedAt?.toISOString() ?? new Date().toISOString() }
         : item));
       toast.success(response === "accepted" ? "Convite aceito." : "Convite recusado.");
@@ -108,7 +109,7 @@ export function NotificationCenter({ compact = false }: { compact?: boolean }) {
         cache: "no-store",
       });
       if (!listResponse.ok) throw new Error();
-      queryClient.setQueryData<Notification[]>(notificationQueryKey, await listResponse.json());
+      queryClient.setQueryData<Notification[]>(queryKey, await listResponse.json());
       toast.success("Notificações limpas. Convites pendentes foram mantidos.");
     } catch {
       toast.error("Não foi possível limpar as notificações.");
@@ -128,19 +129,21 @@ export function NotificationCenter({ compact = false }: { compact?: boolean }) {
 
   return (
     <>
-      <div ref={rootRef} className="relative">
+      <div ref={rootRef} className={compact ? "relative h-12 w-full min-w-0" : "relative"}>
         <button
           type="button"
           aria-label={`Notificações${unreadCount ? `, ${unreadCount} não lidas` : ""}`}
-          aria-expanded={open}
-          onClick={() => setOpen((value) => !value)}
-          className={compact ? "relative grid min-w-12 place-items-center gap-0.5 rounded-md px-2 py-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground" : "relative grid size-10 place-items-center rounded-xl border border-border bg-card text-muted-foreground shadow-sm transition hover:border-primary/40 hover:text-foreground"}
+          title="Notificações"
+          aria-current={navigateOnCompact && pathname === "/notifications" ? "page" : undefined}
+          aria-expanded={navigateOnCompact ? undefined : open}
+          onClick={() => navigateOnCompact ? router.push("/notifications") : setOpen((value) => !value)}
+          className={compact ? `relative flex h-12 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-md px-0 text-[10px] leading-3 transition hover:bg-secondary hover:text-foreground ${navigateOnCompact && pathname === "/notifications" ? "text-primary" : "text-muted-foreground"}` : "relative grid size-10 place-items-center rounded-xl border border-border bg-card text-muted-foreground shadow-sm transition hover:border-primary/40 hover:text-foreground"}
         >
           <Bell size={17} />
-          {compact && <span className="text-[10px] leading-3">Avisos</span>}
+          {compact && <span className="w-full truncate text-center text-[10px] leading-3">Notificações</span>}
           {unreadCount > 0 && (
             <span className="absolute -right-1 -top-1 grid min-w-5 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold leading-5 text-primary-foreground">
-              {unreadCount > 9 ? "9+" : unreadCount}
+              {unreadCount > 99 ? "99+" : unreadCount}
             </span>
           )}
         </button>
@@ -202,6 +205,7 @@ export function NotificationCenter({ compact = false }: { compact?: boolean }) {
                 Você ainda não recebeu notificações.
               </p>
             )}
+            <footer className="border-t border-border px-4 py-2.5 text-right"><button type="button" onClick={() => { setOpen(false); router.push("/notifications"); }} className="min-h-10 text-sm font-medium text-primary hover:underline">Ver todas as notificações</button></footer>
           </section>
         )}
       </div>
