@@ -1,10 +1,10 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom";
 import DatePicker from "react-datepicker";
 import "../../../../datepicker.css";
-import { Activity, CalendarDays, ChevronDown, CheckCircle2, Flag, ListTodo, LoaderCircle, MessageSquare, Paperclip, Pencil, Plus, Search, Send, Tag, Trash2, UserRound, X, Check } from "lucide-react"
+import { Activity, CalendarDays, ChevronDown, CheckCircle2, Flag, LoaderCircle, MessageSquare, Paperclip, Pencil, Plus, Search, Send, Tag, Trash2, UserRound, X, Check } from "lucide-react"
 import { addTaskLabel, createTaskComment, deleteTaskComment, getTask, getTaskActivities, getTaskComments, removeTaskLabel, TaskConflictError, updateTask, updateTaskComment } from "../../../../src/services/tasks";
 import type { Task, TaskActivity, TaskComment, UpdateTaskInput } from "../../../../src/schemas/tasks";
 import type { ProjectLabel } from "../../../../src/schemas/project-labels";
@@ -165,31 +165,96 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
     const [commentToDelete, setCommentToDelete] = useState<TaskComment | null>(null)
     const [isDeletingComment, setIsDeletingComment] = useState(false)
     const [isLabelPickerOpen, setIsLabelPickerOpen] = useState(false)
+    const [labelSearch, setLabelSearch] = useState("")
+    const [labelPickerPosition, setLabelPickerPosition] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null)
+    const labelPickerTriggerRef = useRef<HTMLButtonElement>(null)
     const [isTitleEditing, setIsTitleEditing] = useState(false)
+    const [mobileTab, setMobileTab] = useState<"details" | "comments">("details")
+    const [isMobileViewport, setIsMobileViewport] = useState(false)
     const [taskConflict, setTaskConflict] = useState<Task | null>(null)
     const [updatingLabelId, setUpdatingLabelId] = useState<string | null>(null)
     const [updatingAssigneeId, setUpdatingAssigneeId] = useState<string | null>(null)
     const [isAssigneePickerOpen, setIsAssigneePickerOpen] = useState(false)
-    const [assigneePickerPosition, setAssigneePickerPosition] = useState<{ top: number; left: number; width: number } | null>(null)
+    const [assigneePickerPosition, setAssigneePickerPosition] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null)
     const assigneePickerTriggerRef = useRef<HTMLButtonElement>(null)
     const [assigneeSearch, setAssigneeSearch] = useState("")
     const isEditing = Boolean(task)
     const descriptionLimit = getTaskDescriptionLimit(plan)
     const { data: session } = authClient.useSession()
     const userId = session?.user.id
+    const matchingLabels = projectLabels.filter((label) =>
+        label.name.toLocaleLowerCase("pt-BR").includes(labelSearch.trim().toLocaleLowerCase("pt-BR")),
+    )
     const matchingAssignees = availableAssignees.filter((assignee) =>
         assignee.name.toLocaleLowerCase("pt-BR").includes(assigneeSearch.trim().toLocaleLowerCase("pt-BR")),
     )
     const currentAssignees = task?.assignees ?? []
 
     useEffect(() => {
+        const mediaQuery = window.matchMedia("(max-width: 767px)")
+        const updateViewport = () => setIsMobileViewport(mediaQuery.matches)
+        updateViewport()
+        mediaQuery.addEventListener("change", updateViewport)
+        return () => mediaQuery.removeEventListener("change", updateViewport)
+    }, [])
+
+    useLayoutEffect(() => {
         if (!isAssigneePickerOpen) return
-        const onPointerDown = (event: PointerEvent) => {
+        const updatePosition = () => {
+            const rect = assigneePickerTriggerRef.current?.getBoundingClientRect()
+            if (!rect) return
+            const width = Math.min(280, window.innerWidth - 16)
+            const maxHeight = Math.min(320, window.innerHeight - 24)
+            const opensAbove = rect.bottom + maxHeight + 8 > window.innerHeight
+            setAssigneePickerPosition({
+                top: opensAbove ? Math.max(12, rect.top - maxHeight - 8) : rect.bottom + 8,
+                left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+                width,
+                maxHeight,
+            })
+        }
+        const dismiss = (event: PointerEvent) => {
             if (event.target instanceof Element && !event.target.closest("[data-assignee-picker]")) setIsAssigneePickerOpen(false)
         }
-        document.addEventListener("pointerdown", onPointerDown)
-        return () => document.removeEventListener("pointerdown", onPointerDown)
+        updatePosition()
+        document.addEventListener("pointerdown", dismiss)
+        window.addEventListener("resize", updatePosition)
+        document.addEventListener("scroll", updatePosition, true)
+        return () => {
+            document.removeEventListener("pointerdown", dismiss)
+            window.removeEventListener("resize", updatePosition)
+            document.removeEventListener("scroll", updatePosition, true)
+        }
     }, [isAssigneePickerOpen])
+
+    useLayoutEffect(() => {
+        if (!isLabelPickerOpen) return
+        const updatePosition = () => {
+            const rect = labelPickerTriggerRef.current?.getBoundingClientRect()
+            if (!rect) return
+            const width = Math.min(300, window.innerWidth - 16)
+            const maxHeight = Math.min(320, window.innerHeight - 24)
+            const opensAbove = rect.bottom + maxHeight + 8 > window.innerHeight
+            setLabelPickerPosition({
+                top: opensAbove ? Math.max(12, rect.top - maxHeight - 8) : rect.bottom + 8,
+                left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+                width,
+                maxHeight,
+            })
+        }
+        const dismiss = (event: PointerEvent) => {
+            if (event.target instanceof Element && !event.target.closest("[data-label-picker]")) setIsLabelPickerOpen(false)
+        }
+        updatePosition()
+        document.addEventListener("pointerdown", dismiss)
+        window.addEventListener("resize", updatePosition)
+        document.addEventListener("scroll", updatePosition, true)
+        return () => {
+            document.removeEventListener("pointerdown", dismiss)
+            window.removeEventListener("resize", updatePosition)
+            document.removeEventListener("scroll", updatePosition, true)
+        }
+    }, [isLabelPickerOpen])
     const createdActivity = activities.find((activity) => activity.action === "created")
     const createdAtLabel = task
         ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(task.createdAt)
@@ -219,6 +284,7 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
         const currentTaskKey = `${descriptionDraftKey ?? "no-user"}:${commentDraftKey ?? "no-comment"}:${projectId}:${task?.id ?? "new"}:${initialColumnId}`
         if (initializedTaskKey.current === currentTaskKey) return
         initializedTaskKey.current = currentTaskKey
+        setMobileTab("details")
         const currentDescription = task?.description ?? ""
         setForm(task ? { title: task.title, description: currentDescription, status: task.status, priority: task.priority, dueDate: task.dueDate } : { ...initialForm, status: initialColumnId || columns[0]?.id || "todo" })
         setIsTitleEditing(false)
@@ -328,12 +394,19 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
             event.preventDefault();
             if (confirmTaskDelete) setConfirmTaskDelete(false);
             else if (commentToDelete) setCommentToDelete(null);
-                            else if (isAssigneePickerOpen) setIsAssigneePickerOpen(false);
+                    else if (isAssigneePickerOpen) {
+                        setIsAssigneePickerOpen(false);
+                        assigneePickerTriggerRef.current?.focus();
+                    }
+            else if (isLabelPickerOpen) {
+                setIsLabelPickerOpen(false);
+                labelPickerTriggerRef.current?.focus();
+            }
             else requestClose();
         };
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
-        }, [open, confirmTaskDelete, commentToDelete, isAssigneePickerOpen, isEditing, isTitleEditing, task, form.title, form.description, form.status, form.priority, form.dueDate, initialColumnId, columns, requestClose]);
+        }, [open, confirmTaskDelete, commentToDelete, isAssigneePickerOpen, isLabelPickerOpen, isEditing, isTitleEditing, task, form.title, form.description, form.status, form.priority, form.dueDate, initialColumnId, columns, requestClose]);
 
     useEffect(() => {
         if (!open || !task) return;
@@ -753,17 +826,21 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
         onClose();
     }
 
-    return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) requestClose() }}>
-        <div role="dialog" aria-modal="true" aria-labelledby="task-modal-title" className="flex max-h-[min(88dvh,820px)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl">
+    return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) requestClose() }}>
+        <div role="dialog" aria-modal="true" aria-labelledby="task-modal-title" className="flex h-[min(100%,820px)] max-h-[88dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl md:h-auto">
             <header className="flex shrink-0 items-center justify-between border-b border-border px-5 py-3 sm:px-7">
-                <span className="rounded-md bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground">{isEditing ? "Tarefa" : "Nova tarefa"}</span>
+                {isEditing ? <Select id="task-status" aria-label="Coluna da tarefa" value={form.status} onValueChange={(status) => { setForm((v) => ({ ...v, status })); autosaveField("status", status); }} options={columns.map((column) => ({ value: column.id, label: column.name }))} size="sm" className="max-w-[65%]" /> : <span className="rounded-md bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground">Nova tarefa</span>}
                 <div className="flex items-center gap-1">
                     {isEditing && onDelete && <button type="button" onClick={() => setConfirmTaskDelete(true)} aria-label="Excluir tarefa" title="Excluir tarefa" className="rounded-lg p-2 text-muted-foreground transition hover:bg-danger/10 hover:text-danger"><Trash2 size={17}/></button>}
                     <button type="button" onClick={requestClose} aria-label="Fechar modal" className="rounded-lg p-2 text-muted-foreground transition hover:bg-secondary hover:text-foreground"><X size={18}/></button>
                 </div>
             </header>
+            <div role="tablist" aria-label="Conteúdo da tarefa" className="grid shrink-0 grid-cols-2 border-b border-border md:hidden">
+                <button id="task-details-tab" type="button" role="tab" aria-controls="task-details-panel" aria-selected={mobileTab === "details"} onClick={() => setMobileTab("details")} className={`min-h-11 border-b-2 px-3 text-sm font-medium ${mobileTab === "details" ? "border-primary text-foreground" : "border-transparent text-muted-foreground"}`}>Detalhes</button>
+                <button id="task-comments-tab" type="button" role="tab" aria-controls="task-comments-panel" aria-selected={mobileTab === "comments"} onClick={() => setMobileTab("comments")} className={`min-h-11 border-b-2 px-3 text-sm font-medium ${mobileTab === "comments" ? "border-primary text-foreground" : "border-transparent text-muted-foreground"}`}>Comentários</button>
+            </div>
             <div className="grid min-h-0 flex-1 md:grid-cols-[1.2fr_0.88fr]">
-                <form onSubmit={handleSubmit} className="flex min-h-0 flex-col overflow-y-auto p-5 sm:p-7">
+                {(!isMobileViewport || mobileTab === "details") && <form id="task-details-panel" role="tabpanel" aria-labelledby="task-details-tab" onSubmit={handleSubmit} aria-label="Detalhes da tarefa" className={`min-h-0 flex-col overflow-y-auto p-4 sm:p-7 ${mobileTab === "details" ? "flex" : "hidden"} md:flex`}>
                     <h2 id="task-modal-title" className="sr-only">{task?.title ?? "Nova tarefa"}</h2>
                     {task && createdAtLabel ? (
                         <div className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -791,24 +868,17 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                         <span>Outra pessoa alterou esta tarefa. Suas mudanças locais foram mantidas, mas ainda não foram salvas.</span>
                         <button type="button" onClick={loadConflictingTask} className="shrink-0 rounded-md border border-border px-2.5 py-1.5 font-medium hover:bg-secondary">Carregar alterações</button>
                     </div>}
-                    <div className="mt-5 space-y-0 divide-y divide-border border-y border-border">
-                        <div className="flex items-center justify-between gap-4 py-2.5 text-xs"><span className="flex items-center gap-2 text-muted-foreground"><ListTodo size={14}/>Coluna</span><Select id="task-status" aria-label="Coluna" value={form.status} onValueChange={(status) => { setForm((v) => ({...v,status})); autosaveField("status", status); }} options={columns.map((column) => ({ value: column.id, label: column.name }))} size="sm" className="max-w-[65%]" /></div>
-                        <div className="flex items-center justify-between gap-4 py-2.5 text-xs"><span className="flex items-center gap-2 text-muted-foreground"><Flag size={14}/>Prioridade</span><Select id="task-priority" aria-label="Prioridade" value={form.priority} onValueChange={(value) => { const priority = value as TaskFormData["priority"]; setForm((v) => ({...v,priority})); autosaveField("priority", priority); }} options={[{ value: "low", label: "Baixa" }, { value: "medium", label: "Média" }, { value: "high", label: "Alta" }]} size="sm" className="max-w-[65%]" /></div>
-                        <div className="flex items-center justify-between gap-4 py-2.5 text-xs"><label htmlFor="task-due-date" className="flex items-center gap-2 text-muted-foreground"><CalendarDays size={14}/>Data de entrega</label><div className="flex max-w-[65%] items-center gap-2"><DatePicker id="task-due-date" autoComplete="off" selected={form.dueDate} onChange={(date: Date | null) => { setForm((v) => ({...v,dueDate:date})); autosaveField("dueDate", date); }} dateFormat="dd/MM/yyyy" placeholderText="Selecione uma data" className="w-full rounded-lg border border-input bg-background px-3 py-1.5 text-xs font-normal"/><button type="button" onClick={() => { setForm((v) => ({...v,dueDate:null})); autosaveField("dueDate", null); }} className="text-xs text-muted-foreground hover:text-primary">Limpar</button></div></div>
-                    </div>
-                    <section className="mt-3 border-b border-border py-2">
-                        <div className="flex items-center justify-between gap-3">
-                            <h3 className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><Tag size={14}/>Etiquetas</h3>
-                            {isEditing && projectLabels.length > 0 && <button type="button" onClick={() => setIsLabelPickerOpen((current) => !current)} aria-expanded={isLabelPickerOpen} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground">{isLabelPickerOpen ? "Concluir" : "Adicionar"}<ChevronDown size={13} className={isLabelPickerOpen ? "rotate-180 transition-transform" : "transition-transform"}/></button>}
-                        </div>
-                        {isEditing ? <>
-                            {assignedLabels.length > 0
-                                ? <div className="flex flex-wrap gap-1.5">{assignedLabels.map((label) => <ProjectLabelBadge key={label.id} label={label}/>)}</div>
-                                : <p className="text-xs text-muted-foreground">Nenhuma etiqueta associada.</p>}
-                            {projectLabels.length === 0
-                                ? <p className="text-xs text-muted-foreground">Este projeto ainda não possui etiquetas. Crie-as no menu Etiquetas do projeto.</p>
-                                : isLabelPickerOpen && <div role="group" aria-label="Etiquetas disponíveis para a tarefa" className="mt-2 max-h-48 space-y-1 overflow-y-auto rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-md">
-                                    {projectLabels.map((label) => {
+                    <div className="mt-4 flex flex-wrap items-center gap-2 border-y border-border py-3">
+                        <Select id="task-priority" aria-label="Prioridade" leadingIcon={<Flag size={14} className="shrink-0 text-muted-foreground"/>} value={form.priority} onValueChange={(value) => { const priority = value as TaskFormData["priority"]; setForm((v) => ({...v,priority})); autosaveField("priority", priority); }} options={[{ value: "low", label: "Baixa" }, { value: "medium", label: "Média" }, { value: "high", label: "Alta" }]} size="sm" className="max-w-[12rem]" />
+                        <div className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-border bg-background/60 px-2 py-1.5"><CalendarDays size={14} className="shrink-0 text-muted-foreground"/><DatePicker id="task-due-date" autoComplete="off" selected={form.dueDate} onChange={(date: Date | null) => { setForm((v) => ({...v,dueDate:date})); autosaveField("dueDate", date); }} dateFormat="dd/MM/yyyy" placeholderText="Datas" className="w-[6.5rem] min-w-0 bg-transparent text-xs outline-none placeholder:text-muted-foreground"/><button type="button" aria-label="Remover data de entrega" onClick={() => { setForm((v) => ({...v,dueDate:null})); autosaveField("dueDate", null); }} disabled={!form.dueDate} className="rounded px-1 text-xs text-muted-foreground hover:text-primary disabled:hidden">Limpar</button></div>
+                    <section className="mt-0 flex flex-wrap items-center gap-2 py-1">
+                        {isEditing && <>
+                            {projectLabels.length > 0 && <button ref={labelPickerTriggerRef} data-label-picker type="button" aria-label="Etiquetas" aria-expanded={isLabelPickerOpen} onClick={() => setIsLabelPickerOpen((current) => !current)} className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground transition hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><Tag size={14} className="text-muted-foreground"/>Etiquetas{assignedLabels.length > 0 && <span className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px]">{assignedLabels.length}</span>}<ChevronDown size={13} className={`text-muted-foreground transition-transform ${isLabelPickerOpen ? "rotate-180" : ""}`}/></button>}
+                            {assignedLabels.map((label) => <ProjectLabelBadge key={label.id} label={label}/>)}
+                            {isLabelPickerOpen && labelPickerPosition && typeof document !== "undefined" && createPortal(
+                                <div data-label-picker role="group" aria-label="Etiquetas disponíveis para a tarefa" style={{ position: "fixed", top: labelPickerPosition.top, left: labelPickerPosition.left, width: labelPickerPosition.width, maxHeight: labelPickerPosition.maxHeight }} className="z-[120] space-y-1 overflow-y-auto rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-xl">
+                                    <label className="flex h-9 items-center gap-2 rounded-md border border-input bg-background px-2.5 text-muted-foreground focus-within:border-primary"><Search size={14}/><input autoFocus type="search" aria-label="Buscar etiquetas" placeholder="Buscar etiqueta" value={labelSearch} onChange={(event) => setLabelSearch(event.target.value)} className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"/></label>
+                                    {matchingLabels.map((label) => {
                                         const isAssigned = assignedLabels.some((item) => item.id === label.id)
                                         return <button key={label.id} type="button" role="checkbox" aria-checked={isAssigned} onClick={() => void toggleTaskLabel(label)} disabled={updatingLabelId !== null} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition hover:bg-secondary disabled:cursor-wait disabled:opacity-60">
                                             <span aria-hidden="true" className={`grid size-4 place-items-center rounded border ${isAssigned ? "border-primary bg-primary text-primary-foreground" : "border-input"}`}>{isAssigned && <Check size={11}/>}</span>
@@ -816,22 +886,20 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                                             {updatingLabelId === label.id && <LoaderCircle size={13} className="ml-auto animate-spin"/>}
                                         </button>
                                     })}
-                                </div>}
-                        </> : <p className="text-xs text-muted-foreground">Salve a tarefa antes de associar etiquetas.</p>}
+                                    {matchingLabels.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">Nenhuma etiqueta encontrada.</p>}
+                                </div>, document.body,
+                            )}
+                        </>}
                     </section>
-                    <section className="mt-0 py-2">
+                    <section className="mt-0 flex flex-wrap items-center gap-2 py-1">
                         {isEditing ? <>
                             <div className="flex items-center justify-between gap-3">
                                 <h3 className="flex shrink-0 items-center gap-2 text-xs font-medium text-muted-foreground"><UserRound size={14}/>Responsáveis</h3>
                                 <div className="flex min-w-0 items-center gap-2">
-                                {currentAssignees.length > 0 ? <div className="flex -space-x-2">{currentAssignees.slice(0, 5).map((assignee) => <span key={assignee.id} title={assignee.name} className="rounded-full ring-2 ring-card"><UserAvatar name={assignee.name} image={assignee.image} className="size-7 rounded-full text-[9px]" /></span>)}{currentAssignees.length > 5 && <span className="grid size-7 place-items-center rounded-full bg-secondary text-[10px] ring-2 ring-card">+{currentAssignees.length - 5}</span>}</div> : <p className="text-xs text-muted-foreground">Sem responsáveis</p>}
-                <button ref={assigneePickerTriggerRef} data-assignee-picker type="button" aria-label="Adicionar ou remover responsáveis" aria-expanded={isAssigneePickerOpen} onClick={() => {
-                    const rect = assigneePickerTriggerRef.current?.getBoundingClientRect();
-                    if (rect) setAssigneePickerPosition({ top: Math.min(rect.bottom + 8, window.innerHeight - 300), left: Math.max(8, Math.min(rect.left, window.innerWidth - 280)), width: 272 });
-                    setIsAssigneePickerOpen((open) => !open);
-                }} className="grid size-7 place-items-center rounded-md border border-border text-muted-foreground hover:bg-secondary"><Plus size={14}/></button>
+                                {currentAssignees.length > 0 && <div className="flex -space-x-2">{currentAssignees.slice(0, 5).map((assignee) => <span key={assignee.id} title={assignee.name} className="rounded-full ring-2 ring-card"><UserAvatar name={assignee.name} image={assignee.image} className="size-7 rounded-full text-[9px]" /></span>)}{currentAssignees.length > 5 && <span className="grid size-7 place-items-center rounded-full bg-secondary text-[10px] ring-2 ring-card">+{currentAssignees.length - 5}</span>}</div>}
+                <button ref={assigneePickerTriggerRef} data-assignee-picker type="button" aria-label="Adicionar ou remover responsáveis" aria-expanded={isAssigneePickerOpen} onClick={() => setIsAssigneePickerOpen((open) => !open)} className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-secondary"><UserRound size={14} className="text-muted-foreground"/>Atribuir<Plus size={13} className="text-muted-foreground"/></button>
                                 </div>
-                                {isAssigneePickerOpen && assigneePickerPosition && typeof document !== "undefined" && createPortal(<div data-assignee-picker style={{ position: "fixed", top: assigneePickerPosition.top, left: assigneePickerPosition.left, width: assigneePickerPosition.width }} className="z-[100] rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-xl">
+                                {isAssigneePickerOpen && assigneePickerPosition && typeof document !== "undefined" && createPortal(<div data-assignee-picker style={{ position: "fixed", top: assigneePickerPosition.top, left: assigneePickerPosition.left, width: assigneePickerPosition.width, maxHeight: assigneePickerPosition.maxHeight }} className="z-[120] space-y-2 overflow-y-auto rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-xl">
                             {userId && availableAssignees.some((assignee) => assignee.id === userId) && (
                                 <button type="button" onClick={() => void toggleAssignee(userId)} disabled={updatingAssigneeId !== null} className="text-xs font-medium text-primary hover:underline disabled:opacity-50">
                                     {currentAssignees.some((assignee) => assignee.id === userId) ? "Remover minha atribuição" : "Atribuir a mim"}
@@ -839,7 +907,7 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                             )}
                             <label className="flex h-9 items-center gap-2 rounded-md border border-input bg-background px-2.5 text-muted-foreground focus-within:border-primary">
                                 <Search size={14} aria-hidden="true" />
-                                <input type="search" aria-label="Buscar membros do projeto" placeholder="Buscar membro" value={assigneeSearch} onChange={(event) => setAssigneeSearch(event.target.value)} className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground" />
+                                <input autoFocus type="search" aria-label="Buscar membros do projeto" placeholder="Buscar membro" value={assigneeSearch} onChange={(event) => setAssigneeSearch(event.target.value)} className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground" />
                             </label>
                             <div role="group" aria-label="Membros do projeto" className="max-h-40 space-y-0.5 overflow-y-auto">
                                 {matchingAssignees.map((assignee) => {
@@ -856,6 +924,7 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                             </div>
                         </> : <p className="text-xs text-muted-foreground">Crie a tarefa antes de atribuir responsáveis.</p>}
                     </section>
+                    </div>
                     <section className="mt-6 space-y-3">
                         <div className="flex items-center justify-between gap-3">
                             <h3 className="flex items-center gap-2 text-sm font-semibold"><Activity size={16}/>Descrição</h3>
@@ -885,10 +954,10 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                     </section>
                     <div className="mt-5 flex items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground"><Paperclip size={14}/><span className="font-medium text-foreground">Anexos</span><span>Em breve</span></div>
                     {!isEditing && <div className="mt-7 flex justify-end border-t border-border pt-5"><button type="submit" disabled={!form.title.trim() || updatingLabelId !== null} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition hover:brightness-110 disabled:opacity-50">Criar tarefa</button></div>}
-                </form>
-                <aside className="flex min-h-[260px] min-w-0 flex-col border-t border-border bg-background/40 md:min-h-0 md:border-l md:border-t-0">
+                </form>}
+                {(!isMobileViewport || mobileTab === "comments") && <aside id="task-comments-panel" role="tabpanel" aria-labelledby="task-comments-tab" aria-label="Comentários e atividade" className={`min-h-0 min-w-0 flex-col border-t border-border bg-background/40 md:border-l md:border-t-0 ${mobileTab === "comments" ? "flex" : "hidden"} md:flex`}>
                     <div className="flex items-center gap-2 border-b border-border px-5 py-4 text-sm font-semibold"><MessageSquare size={17}/>Comentários e atividade</div>
-                    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+                    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
                         {isEditing
                             ? loadingComments && loadingActivities && timelineEntries.length === 0
                                 ? <p className="text-sm text-muted-foreground">Carregando comentários e atividades...</p>
@@ -945,14 +1014,14 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                                     : <p className="text-sm text-muted-foreground">Ainda não há comentários ou atividades. Comece a conversa.</p>
                             : <p className="text-sm text-muted-foreground">Os comentários ficarão disponíveis depois de criar a tarefa.</p>}
                     </div>
-                    {isEditing && <form onSubmit={handleComment} className="border-t border-border p-4">
+                    {isEditing && <form onSubmit={handleComment} className="shrink-0 border-t border-border p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4">
                         <textarea rows={2} maxLength={2000} value={comment} onChange={(event) => changeCommentDraft(event.target.value)} placeholder="Escrever um comentário..." className="w-full resize-none rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"/>
                         <div className="mt-2 flex justify-between gap-2">
                             {hasCommentDraft && <button type="button" onClick={discardCommentDraft} className="rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground">Descartar rascunho</button>}
                             <button type="submit" disabled={!comment.trim() || sending} className="ml-auto inline-flex items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-sm font-semibold text-primary-foreground transition hover:brightness-110 disabled:opacity-50">{sending ? <LoaderCircle size={15} className="animate-spin"/> : <Send size={15}/>}Comentar</button>
                         </div>
                     </form>}
-                </aside>
+                </aside>}
             </div>
         </div>
         {confirmTaskDelete && <div className="fixed inset-0 z-[60] grid place-items-center bg-black/70 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !isDeleting) setConfirmTaskDelete(false); }}><section role="alertdialog" aria-modal="true" aria-labelledby="delete-task-title" className="w-full max-w-sm rounded-xl border border-border bg-card p-5 text-card-foreground shadow-2xl"><h2 id="delete-task-title" className="font-semibold">Excluir tarefa?</h2><p className="mt-2 text-sm text-muted-foreground">“{task?.title}” será excluída permanentemente.</p><div className="mt-5 flex justify-end gap-2"><button type="button" disabled={isDeleting} onClick={() => setConfirmTaskDelete(false)} className="rounded-lg border border-border px-3 py-2 text-sm hover:bg-secondary disabled:opacity-50">Cancelar</button><button type="button" disabled={isDeleting} onClick={() => void handleDelete()} className="inline-flex items-center gap-2 rounded-lg bg-danger px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{isDeleting && <LoaderCircle size={15} className="animate-spin"/>}Excluir tarefa</button></div></section></div>}

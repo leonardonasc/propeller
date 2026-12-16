@@ -64,7 +64,8 @@ import {
     DragStartEvent,
     closestCorners,
     KeyboardSensor,
-    PointerSensor,
+    MouseSensor,
+    TouchSensor,
     useSensor,
     useSensors,
 } from "@dnd-kit/core";
@@ -1101,7 +1102,8 @@ export default function ProjectWorkspace({
         !isPremium &&
         currentProject.columns.filter((column) => column.isCustom).length >= 1;
     const sensors = useSensors(
-        useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+        useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+        useSensor(TouchSensor, { activationConstraint: { delay: 300, tolerance: 8 } }),
         useSensor(KeyboardSensor),
     );
     const activeTask = tasks.find((task) => task.id === activeTaskId);

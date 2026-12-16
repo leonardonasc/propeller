@@ -99,6 +99,12 @@ export default function TaskCard({
                 if (isOverlay || preview) return
                 onEdit(task)
             }}
+            onTouchStartCapture={(event) => {
+                const target = event.target
+                if (target instanceof Element && target.closest("button, a, input, textarea, select, option, summary, [role='button'], [role='menu'], [role='menuitem'], [contenteditable='true'], [data-no-task-drag]")) {
+                    event.stopPropagation()
+                }
+            }}
             onKeyDown={(event) => {
                 if (preview) return
 

@@ -2,7 +2,6 @@
 
 import {
   Archive,
-  CalendarDays,
   CheckCircle2,
   ChevronDown,
   CircleCheck,
@@ -55,7 +54,6 @@ function createDemoTask(title: string, columnId: string, index: number, labelInd
 const navigation = [
   { label: "Visão geral", icon: LayoutDashboard },
   { label: "Projetos", icon: ListTodo, active: true },
-  { label: "Agenda", icon: CalendarDays },
 ];
 
 const initialColumns = [

@@ -478,13 +478,6 @@ h1, h2, h3, h4, h5, h6 {
 
 .select-control {
   appearance: none;
-  padding-right: 2.5rem !important;
-  background-image:
-    linear-gradient(45deg, transparent 48%, var(--muted-foreground) 49%, var(--muted-foreground) 63%, transparent 64%),
-    linear-gradient(135deg, transparent 48%, var(--muted-foreground) 49%, var(--muted-foreground) 63%, transparent 64%);
-  background-repeat: no-repeat;
-  background-position: right 1rem center, right 0.72rem center;
-  background-size: 0.42rem 0.42rem;
   border: 1px solid var(--input);
   border-radius: var(--radius);
   background-color: var(--background);

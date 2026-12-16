@@ -59,7 +59,6 @@ export function NotificationCenter({ compact = false }: { compact?: boolean }) {
   async function openNotification(item: Notification) {
     if (item.calendarEventId) {
       setOpen(false);
-      router.push(`/calendar?event=${encodeURIComponent(item.calendarEventId)}`);
       await markRead(item);
       return;
     }

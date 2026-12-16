@@ -10,9 +10,11 @@ import { Switch } from "../_components/switch";
 export default function SettingsPreferences({
   initialTheme,
   initialSidebarCollapsed,
+  section = "all",
 }: {
   initialTheme: ThemeId;
   initialSidebarCollapsed: boolean;
+  section?: "general" | "appearance" | "all";
 }) {
   const [projectLayout, setProjectLayout] = useState<"list" | "grid">("list");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(initialSidebarCollapsed);
@@ -46,14 +48,14 @@ export default function SettingsPreferences({
 
   return (
     <div className="w-full space-y-8 pb-10">
-      <header className="border-b border-border pb-6">
+      {section === "all" && <header className="border-b border-border pb-6">
         <p className="mb-2 text-xs font-medium text-primary">Conta pessoal</p>
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Configurações</h1>
         <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">Ajuste o espaço de trabalho para acompanhar seu jeito de organizar.</p>
-      </header>
+      </header>}
 
       <div className="w-full space-y-10">
-          <section id="geral" aria-labelledby="settings-general-title" className="scroll-mt-6">
+          {(section === "general" || section === "all") && <section id="geral" aria-labelledby="settings-general-title" className="scroll-mt-6">
             <div className="border-b border-border pb-4">
               <h2 id="settings-general-title" className="text-lg font-semibold tracking-tight">Geral</h2>
               <p className="mt-1 text-sm text-muted-foreground">Preferências de navegação e organização.</p>
@@ -85,9 +87,9 @@ export default function SettingsPreferences({
                 <Switch checked={sidebarCollapsed} onCheckedChange={setSidebarPreference} label="Iniciar com a barra lateral recolhida" />
               </div>
             </div>
-          </section>
+          </section>}
 
-          <section id="aparencia" aria-labelledby="settings-appearance-title" className="scroll-mt-6">
+          {(section === "appearance" || section === "all") && <section id="aparencia" aria-labelledby="settings-appearance-title" className="scroll-mt-6">
             <div className="border-b border-border pb-4">
               <div className="flex items-center gap-2">
                 <Sun size={17} className="text-primary" />
@@ -98,7 +100,7 @@ export default function SettingsPreferences({
             <div className="pt-5">
               <ThemePicker mode="cards" initialTheme={initialTheme} />
             </div>
-          </section>
+          </section>}
       </div>
     </div>
   );

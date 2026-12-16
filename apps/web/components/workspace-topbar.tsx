@@ -9,8 +9,7 @@ import { NotificationCenter } from "./notification-center";
 const sections: Record<string, string> = {
   "/dashboard": "Visão geral",
   "/projects": "Projetos",
-  "/calendar": "Agenda",
-  "/profile": "Meu perfil",
+  "/account": "Minha conta",
   "/admin": "Administração",
 };
 

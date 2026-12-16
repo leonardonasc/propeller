@@ -12,7 +12,7 @@ export async function middleware(request: NextRequest) {
   requestHeaders.delete(REQUEST_USER_CONTEXT_HEADER);
 
   const { pathname } = request.nextUrl;
-  const protectedRoutes = ["/dashboard", "/projects", "/profile", "/admin"];
+  const protectedRoutes = ["/dashboard", "/projects", "/profile", "/settings", "/account", "/admin"];
   const isProtectedRoute = protectedRoutes.some((route) => pathname.startsWith(route));
   const sessionCookie = request.cookies.get("better-auth.session_token")
     ?? request.cookies.get("__Secure-better-auth.session_token");

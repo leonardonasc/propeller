@@ -74,15 +74,65 @@ export class AdminService {
       .from(schema.user)
       .where(eq(schema.user.id, id));
     if (!user) throw new NotFoundException('Usuário não encontrado');
-    const projects = await this.db.query.projects.findMany({
-      where: and(
-        eq(schema.projects.userId, id),
-        isNull(schema.projects.deletedAt),
-      ),
-      with: { tasks: true },
-      orderBy: (project, { desc: sortDesc }) => [sortDesc(project.createdAt)],
-    });
-    return { ...user, projects };
+    const [projects, taskActivity, commentActivity, calendarActivity] =
+      await Promise.all([
+        this.db.query.projects.findMany({
+          where: and(
+            eq(schema.projects.userId, id),
+            isNull(schema.projects.deletedAt),
+          ),
+          with: { tasks: true },
+          orderBy: (project, { desc: sortDesc }) => [
+            sortDesc(project.createdAt),
+          ],
+        }),
+        this.db
+          .select({
+            at: schema.taskActivities.createdAt,
+            action: schema.taskActivities.action,
+          })
+          .from(schema.taskActivities)
+          .where(eq(schema.taskActivities.userId, id))
+          .orderBy(desc(schema.taskActivities.createdAt))
+          .limit(1),
+        this.db
+          .select({ at: schema.taskComments.createdAt })
+          .from(schema.taskComments)
+          .where(eq(schema.taskComments.userId, id))
+          .orderBy(desc(schema.taskComments.createdAt))
+          .limit(1),
+        this.db
+          .select({ at: schema.calendarEvents.updatedAt })
+          .from(schema.calendarEvents)
+          .where(eq(schema.calendarEvents.userId, id))
+          .orderBy(desc(schema.calendarEvents.updatedAt))
+          .limit(1),
+      ]);
+    const candidates = [
+      ...taskActivity.map((activity) => ({
+        at: activity.at,
+        action:
+          activity.action === 'created'
+            ? 'criou uma tarefa'
+            : 'atualizou uma tarefa',
+      })),
+      ...commentActivity.map((activity) => ({
+        at: activity.at,
+        action: 'comentou em uma tarefa',
+      })),
+      ...calendarActivity.map((activity) => ({
+        at: activity.at,
+        action: 'alterou um evento da agenda',
+      })),
+    ].sort((first, second) => second.at.getTime() - first.at.getTime());
+    const latestActivity = candidates[0];
+    return {
+      ...user,
+      projects,
+      lastActivity: latestActivity
+        ? { at: latestActivity.at, action: latestActivity.action }
+        : null,
+    };
   }
 
   async resetUserAvatar(id: string) {

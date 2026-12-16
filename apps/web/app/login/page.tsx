@@ -79,7 +79,7 @@ export default function AuthPage() {
           ) : showForgotPassword ? (
             <ForgotPasswordForm
               onBack={() => {
-                if (profilePasswordChange) router.replace("/profile");
+                if (profilePasswordChange) router.replace("/account?tab=security");
                 else setShowForgotPassword(false);
               }}
               title={profilePasswordChange ? "Alterar senha" : undefined}

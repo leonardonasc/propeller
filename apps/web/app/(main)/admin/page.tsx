@@ -324,6 +324,15 @@ export default function AdminPage() {
                   </button>
                 </div>
 
+                <div className="mb-5 rounded-xl border border-border bg-background/50 px-4 py-3">
+                  <p className="text-sm font-medium">
+                    Última ação registrada: {selectedUser.lastActivity
+                      ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(new Date(selectedUser.lastActivity.at))
+                      : "Nenhuma atividade registrada."}
+                  </p>
+                  {selectedUser.lastActivity && <p className="mt-1 text-xs text-muted-foreground">{selectedUser.lastActivity.action}.</p>}
+                </div>
+
                 <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-border p-3">
                   <UserAvatar
                     name={selectedUser.name}

@@ -13,6 +13,7 @@ import {
   Plus,
   Settings,
   ShieldCheck,
+  Sun,
   User,
 } from "lucide-react";
 
@@ -40,17 +41,12 @@ const navigationItems = [
     href: "/projects",
     icon: FolderKanban,
   },
-  {
-    label: "Configurações",
-    href: "/settings",
-    icon: Settings,
-  },
 ];
 
 const otherMenuItems = [
   {
-    label: "Meu perfil",
-    href: "/profile",
+    label: "Minha conta",
+    href: "/account?tab=profile",
     icon: User
   },
   {
@@ -68,6 +64,7 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
   const [hasUserToggledSidebar, setHasUserToggledSidebar] = useState(false);
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const mobileMoreRef = useRef<HTMLDivElement>(null);
+  const mobileMoreButtonRef = useRef<HTMLButtonElement>(null);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [userMenuPosition, setUserMenuPosition] = useState<{ left: number; top: number; width: number } | null>(null);
   const userMenuButtonRef = useRef<HTMLButtonElement>(null);
@@ -78,10 +75,13 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
   useEffect(() => {
     if (!isMoreOpen) return;
     const dismiss = (event: PointerEvent) => {
-      if (event.target instanceof Node && !mobileMoreRef.current?.contains(event.target)) setIsMoreOpen(false);
+      if (event.target instanceof Node && !mobileMoreRef.current?.contains(event.target) && !(event.target instanceof Element && event.target.closest("[data-mobile-more-sheet]"))) setIsMoreOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setIsMoreOpen(false);
+      if (event.key === "Escape") {
+        setIsMoreOpen(false);
+        mobileMoreButtonRef.current?.focus();
+      }
     };
     document.addEventListener("pointerdown", dismiss);
     document.addEventListener("keydown", onKeyDown);
@@ -89,6 +89,11 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
       document.removeEventListener("pointerdown", dismiss);
       document.removeEventListener("keydown", onKeyDown);
     };
+  }, [isMoreOpen]);
+
+  useEffect(() => {
+    if (!isMoreOpen) return;
+    document.querySelector<HTMLElement>("[data-mobile-more-sheet] a")?.focus();
   }, [isMoreOpen]);
 
   useEffect(() => setIsMoreOpen(false), [pathname]);
@@ -254,8 +259,14 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
   const userMenuContent = (
     <div className="w-full rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-xl shadow-black/30">
       <div className="mb-1.5 flex flex-col gap-1.5 border-b border-border pb-1.5">
-        <Link href="/profile" onClick={() => setIsUserMenuOpen(false)} className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2.5 text-left text-xs font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground">
-          <User size={15} /><span>Meu perfil</span>
+        <Link href="/account?tab=profile" onClick={() => setIsUserMenuOpen(false)} className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2.5 text-left text-xs font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground">
+          <User size={15} /><span>Minha conta</span>
+        </Link>
+        <Link href="/account?tab=general" onClick={() => setIsUserMenuOpen(false)} className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2.5 text-left text-xs font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground">
+          <Settings size={15} /><span>Configurações</span>
+        </Link>
+        <Link href="/account?tab=appearance" onClick={() => setIsUserMenuOpen(false)} className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2.5 text-left text-xs font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground">
+          <Sun size={15} /><span>Aparência</span>
         </Link>
       </div>
       <button type="button" onClick={handleLogout} disabled={isLoggingOut} className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2.5 text-left text-xs font-medium text-muted-foreground transition hover:bg-danger/10 hover:text-danger disabled:cursor-wait disabled:opacity-50">
@@ -388,7 +399,7 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
           </p>
           <div className="space-y-1">
             {otherMenuItems.map(({ label, href, icon: Icon }) => {
-              const isActive = pathname === href;
+              const isActive = pathname === href.split("?")[0];
               return (
                 <button
                   type="button"
@@ -466,24 +477,35 @@ export function DashboardSidebar({ initialCollapsed = false }: { initialCollapse
         </div>
       </aside>
 
-      <nav aria-label="Navegação móvel" className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 overflow-x-clip rounded-xl border border-border bg-card/95 px-2 py-1.5 shadow-[0_-8px_24px_rgb(0_0_0/0.08)] backdrop-blur md:hidden">
-        <div className="grid w-full grid-cols-5 items-center">
-          {navigationItems.filter(({ href }) => ["/dashboard", "/projects"].includes(href)).map(({ label, href, icon: Icon }) => {
+      <nav aria-label="Navegação móvel" className="fixed inset-x-3 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] z-40 overflow-x-clip rounded-xl border border-border bg-card/95 px-1.5 py-1.5 shadow-[0_-8px_24px_rgb(0_0_0/0.08)] backdrop-blur md:hidden">
+        <div className="grid w-full grid-cols-4 items-center">
+          {navigationItems.map(({ label, href, icon: Icon }) => {
             const active = pathname === href || (href === "/projects" && pathname.startsWith("/projects/"));
-            return <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-md text-[10px] transition ${active ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>
-              <Icon size={17} aria-hidden="true" /><span>{label === "Visão geral" ? "Início" : label}</span>
+            return <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-md text-[10px] transition ${active ? "font-medium text-primary" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>
+              <Icon size={17} aria-hidden="true" /><span className="truncate">{label}</span>
             </Link>;
           })}
           <div className="flex justify-center"><NotificationCenter compact /></div>
           <div ref={mobileMoreRef} className="relative flex justify-center">
-            {isMoreOpen && <div className="absolute bottom-full right-0 mb-2 w-48 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-xl">
-              {[...otherMenuItems, ...(isAdmin ? [{ label: "Administração", href: "/admin", icon: ShieldCheck }] : [])].map(({ label, href, icon: Icon }) => <Link key={href} href={href} onClick={() => setIsMoreOpen(false)} className="flex items-center gap-2 rounded-md px-2.5 py-2 text-sm text-muted-foreground hover:bg-secondary hover:text-foreground"><Icon size={16} />{label}</Link>)}
-              <Link href="/settings" onClick={() => setIsMoreOpen(false)} aria-current={pathname === "/settings" ? "page" : undefined} className={`flex items-center gap-2 rounded-md px-2.5 py-2 text-sm transition ${pathname === "/settings" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}><Settings size={16} />Configurações</Link>
-            </div>}
-            <button type="button" aria-expanded={isMoreOpen} onClick={() => setIsMoreOpen((open) => !open)} className={`flex min-h-11 min-w-12 flex-col items-center justify-center gap-0.5 rounded-md text-[10px] transition ${isMoreOpen ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}><MoreHorizontal size={17} /><span>Mais</span></button>
+            <button ref={mobileMoreButtonRef} type="button" aria-expanded={isMoreOpen} aria-haspopup="dialog" aria-controls="mobile-more-sheet" onClick={() => setIsMoreOpen((open) => !open)} className={`flex min-h-11 min-w-12 flex-col items-center justify-center gap-0.5 rounded-md text-[10px] transition ${isMoreOpen ? "text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}><MoreHorizontal size={17} /><span>Mais</span></button>
           </div>
         </div>
       </nav>
+      {isMoreOpen && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 z-[70] flex items-end bg-black/35 p-3 pb-[calc(5rem+env(safe-area-inset-bottom))] md:hidden" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsMoreOpen(false); }}>
+          <section id="mobile-more-sheet" data-mobile-more-sheet role="dialog" aria-modal="true" aria-label="Mais opções" className="w-full rounded-2xl border border-border bg-popover p-4 text-popover-foreground shadow-2xl">
+            <div className="mx-auto mb-4 h-1 w-9 rounded-full bg-border" />
+            <div className="grid grid-cols-2 gap-2">
+              <Link href="/account?tab=profile" onClick={() => setIsMoreOpen(false)} className="flex min-h-12 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary"><User size={16} />Minha conta</Link>
+              <Link href="/account?tab=general" onClick={() => setIsMoreOpen(false)} className="flex min-h-12 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary"><Settings size={16} />Configurações</Link>
+              <Link href="/account?tab=appearance" onClick={() => setIsMoreOpen(false)} className="flex min-h-12 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary"><Sun size={16} />Aparência</Link>
+              <Link href="/roadmap" onClick={() => setIsMoreOpen(false)} className="flex min-h-12 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary"><Crosshair size={16} />Roadmap</Link>
+              {isAdmin && <Link href="/admin" onClick={() => setIsMoreOpen(false)} className="flex min-h-12 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary"><ShieldCheck size={16} />Administração</Link>}
+            </div>
+          </section>
+        </div>,
+        document.body,
+      )}
     </>
   );
 }

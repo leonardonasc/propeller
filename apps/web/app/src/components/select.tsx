@@ -2,6 +2,7 @@
 
 import { Check, ChevronDown } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 export interface SelectOption {
@@ -19,6 +20,7 @@ interface SelectProps {
   disabled?: boolean;
   className?: string;
   size?: "sm" | "md";
+  leadingIcon?: ReactNode;
 }
 
 export function Select({
@@ -30,6 +32,7 @@ export function Select({
   disabled = false,
   className = "",
   size = "md",
+  leadingIcon,
 }: SelectProps) {
   const generatedId = useId();
   const listboxId = `${generatedId}-listbox`;
@@ -133,7 +136,10 @@ export function Select({
         }}
         className={`select-control inline-flex min-w-0 items-center justify-between gap-2 border border-input bg-background text-left text-foreground outline-none transition focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50 ${size === "sm" ? "h-8 rounded-md px-2.5 text-xs" : "h-10 rounded-md px-3 text-sm"} ${className}`}
       >
-        <span className="min-w-0 truncate">{selected?.label ?? "Selecione"}</span>
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          {leadingIcon}
+          <span className="min-w-0 truncate">{selected?.label ?? "Selecione"}</span>
+        </span>
         <ChevronDown aria-hidden="true" size={14} className="shrink-0 text-muted-foreground" />
       </button>
       {open && position && typeof document !== "undefined" && createPortal(
