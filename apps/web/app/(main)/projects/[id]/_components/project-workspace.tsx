@@ -8,6 +8,7 @@ import {
     type PointerEvent as ReactPointerEvent,
     type PointerEventHandler,
     type ReactNode,
+    type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
@@ -24,6 +25,7 @@ import {
     setTaskArchived,
     archiveTasksInColumn,
     taskQueryKey,
+    taskTimelineQueryPrefix,
     updateTask,
     completeAllTasks,
     undoCompleteAllTasks,
@@ -102,7 +104,6 @@ import {
 import { ProjectColumnIcon } from "../../../../src/components/project-column-icon";
 import { Select } from "../../../../src/components/select";
 import type { ProjectColumnIconPickerModalProps } from "../../../../src/components/project-column-icon-picker-modal";
-import { NotificationCenter } from "../../../../../components/notification-center";
 import { getProjectMembers } from "../../../../src/services/project-members";
 import { subscribeToProject } from "../../../../src/realtime/project-realtime";
 import {
@@ -882,6 +883,8 @@ export default function ProjectWorkspace({
     );
     const [taskView, setTaskView] = useState<"board" | "archived">("board");
     const [isHeaderActionsOpen, setIsHeaderActionsOpen] = useState(false);
+    const headerActionsRef = useRef<HTMLDivElement>(null);
+    const dragClickGuardRef = useRef<{ taskId: string; expiresAt: number } | null>(null);
     const [selectedLabelIds, setSelectedLabelIds] = useState<string[]>([]);
     const [assignedToMeOnly, setAssignedToMeOnly] = useState(false);
     const [archivedTab, setArchivedTab] = useState<"tasks" | "columns">("tasks");
@@ -910,17 +913,20 @@ export default function ProjectWorkspace({
         [currentProject.columns, columnOptionsQuery.data],
     );
     const taskQuery = useQuery({
-        queryKey: taskQueryKey(project.id),
+        queryKey: taskQueryKey(project.id, currentUserId ?? null),
         queryFn: () => getTasks(project.id),
         initialData: project.tasks,
+        enabled: Boolean(currentUserId),
     });
     const projectLabelsQuery = useQuery({
-        queryKey: projectLabelsQueryKey(project.id),
+        queryKey: projectLabelsQueryKey(project.id, currentUserId ?? null),
         queryFn: () => getProjectLabels(project.id),
+        enabled: Boolean(currentUserId),
     });
     const projectMembersQuery = useQuery({
-        queryKey: ["projects", project.id, "members"],
+        queryKey: ["users", currentUserId ?? null, "projects", project.id, "members"],
         queryFn: () => getProjectMembers(project.id),
+        enabled: Boolean(currentUserId),
     });
     const availableAssignees = projectMembersQuery.data
         ? [
@@ -977,13 +983,19 @@ export default function ProjectWorkspace({
                 return;
             }
             setCurrentProject(updatedProject);
-            queryClient.setQueryData(taskQueryKey(project.id), updatedProject.tasks ?? []);
+            queryClient.setQueryData(taskQueryKey(project.id, currentUserId ?? null), updatedProject.tasks ?? []);
         }).catch(() => {
-            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id, currentUserId ?? null) });
         });
     }
     useEffect(() => subscribeToProject(project.id, (message) => {
-        if (message.scope === "comments" || message.scope === "agenda") return;
+        if (message.scope === "comments") {
+            void queryClient.invalidateQueries({
+                queryKey: taskTimelineQueryPrefix(project.id, currentUserId ?? null),
+            });
+            return;
+        }
+        if (message.scope === "agenda") return;
         const receivedRevision = taskOrderRevision.current;
         void getProject(project.id).then((updatedProject) => {
             if (taskReordering.current || taskMutationInFlight.current || receivedRevision !== taskOrderRevision.current) {
@@ -993,23 +1005,23 @@ export default function ProjectWorkspace({
             }
             const updatedTasks = updatedProject.tasks ?? [];
             setCurrentProject(updatedProject);
-            queryClient.setQueryData(taskQueryKey(project.id), updatedTasks);
+            queryClient.setQueryData(taskQueryKey(project.id, currentUserId ?? null), updatedTasks);
             setSelectedTask((current) => {
                 if (!current) return current;
                 return updatedTasks.find((task) => task.id === current.id) ?? current;
             });
             if (message.scope === "labels") {
-                void queryClient.invalidateQueries({ queryKey: projectLabelsQueryKey(project.id) });
+                void queryClient.invalidateQueries({ queryKey: projectLabelsQueryKey(project.id, currentUserId ?? null) });
             }
             if (message.scope === "members") {
-                void queryClient.invalidateQueries({ queryKey: ["projects", project.id, "members"] });
+                void queryClient.invalidateQueries({ queryKey: ["users", currentUserId ?? null, "projects", project.id, "members"] });
             }
         }).catch(() => {
-            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id, currentUserId ?? null) });
         });
-    }), [project.id, queryClient]);
+    }), [project.id, queryClient, currentUserId]);
     function setTasks(updater: Task[] | ((previous: Task[]) => Task[])) {
-        queryClient.setQueryData<Task[]>(taskQueryKey(project.id), (current) => {
+        queryClient.setQueryData<Task[]>(taskQueryKey(project.id, currentUserId ?? null), (current) => {
             const previous = current ?? [];
             return typeof updater === "function" ? updater(previous) : updater;
         });
@@ -1103,7 +1115,7 @@ export default function ProjectWorkspace({
         currentProject.columns.filter((column) => column.isCustom).length >= 1;
     const sensors = useSensors(
         useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
-        useSensor(TouchSensor, { activationConstraint: { delay: 300, tolerance: 8 } }),
+        useSensor(TouchSensor, { activationConstraint: { delay: 240, tolerance: 12 } }),
         useSensor(KeyboardSensor),
     );
     const activeTask = tasks.find((task) => task.id === activeTaskId);
@@ -1261,7 +1273,7 @@ export default function ProjectWorkspace({
             const created = await createTask(project.id, { title, status, priority: "low", projectId: project.id, dueDate: null });
             setTasks((items) => [...items, created]);
             setQuickCreateTitle("");
-            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id, currentUserId ?? null) });
         } catch {
             toast.error("Não foi possível criar a tarefa. O título continua no campo.");
         } finally {
@@ -1299,7 +1311,7 @@ export default function ProjectWorkspace({
         } catch (error) {
             setTasks(previousTasks);
             void queryClient.invalidateQueries({
-                queryKey: taskQueryKey(project.id),
+                queryKey: taskQueryKey(project.id, currentUserId ?? null),
             });
             toast.error(
                 error instanceof Error
@@ -1357,7 +1369,7 @@ export default function ProjectWorkspace({
                         : task;
                 }),
             );
-            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id, currentUserId ?? null) });
             toast.success("Conclusão em lote desfeita.");
         } catch (error) {
             toast.error(error instanceof Error ? error.message : "Não foi possível desfazer a conclusão.");
@@ -1378,7 +1390,7 @@ export default function ProjectWorkspace({
             const completion = await completeAllTasks(project.id, columnId);
             setColumnToCompleteAll(null);
             if (completion.tasks.length === 0) {
-                void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+                void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id, currentUserId ?? null) });
                 toast("Não há mais tarefas abertas nesta coluna.");
                 return;
             }
@@ -1395,7 +1407,7 @@ export default function ProjectWorkspace({
                         };
                 }),
             );
-            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id, currentUserId ?? null) });
             toast.success(
                 `${completion.tasks.length} ${completion.tasks.length === 1 ? "tarefa concluída" : "tarefas concluídas"} na coluna ${completingColumn?.name ?? "selecionada"}.`,
                 {
@@ -1426,14 +1438,14 @@ export default function ProjectWorkspace({
                 : task));
             setColumnToArchiveTasks(null);
             if (result.count === 0) {
-                toast("NÃ£o hÃ¡ tarefas ativas nesta coluna.");
+                toast("Não há tarefas ativas nesta coluna.");
             } else {
                 toast.success(`${result.count} ${result.count === 1 ? "tarefa arquivada" : "tarefas arquivadas"}.`);
             }
-            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id, currentUserId ?? null) });
         } catch (error) {
-            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
-            toast.error(error instanceof Error ? error.message : "NÃ£o foi possÃ­vel arquivar as tarefas.");
+            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id, currentUserId ?? null) });
+            toast.error(error instanceof Error ? error.message : "Não foi possível arquivar as tarefas.");
         } finally {
             setIsArchivingTasks(false);
         }
@@ -1629,7 +1641,7 @@ export default function ProjectWorkspace({
                       : "Coluna excluída.",
             );
         } catch (error) {
-            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+            void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id, currentUserId ?? null) });
             toast.error(error instanceof Error ? error.message : "Não foi possível excluir a coluna.");
         } finally {
             setIsDeletingColumn(false);
@@ -1834,6 +1846,22 @@ export default function ProjectWorkspace({
         };
     }
 
+    useEffect(() => {
+        if (!isHeaderActionsOpen) return;
+        const closeOutside = (event: PointerEvent) => {
+            if (event.target instanceof Node && !headerActionsRef.current?.contains(event.target)) setIsHeaderActionsOpen(false);
+        };
+        const closeOnEscape = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setIsHeaderActionsOpen(false);
+        };
+        document.addEventListener("pointerdown", closeOutside);
+        document.addEventListener("keydown", closeOnEscape);
+        return () => {
+            document.removeEventListener("pointerdown", closeOutside);
+            document.removeEventListener("keydown", closeOnEscape);
+        };
+    }, [isHeaderActionsOpen]);
+
     function handleBoardPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
         const pointer = boardPanPointerRef.current;
         if (!pointer || pointer.pointerId !== event.pointerId) return;
@@ -1868,6 +1896,9 @@ export default function ProjectWorkspace({
 
     async function handleDragEnd(event: DragEndEvent) {
         const { active, over } = event;
+        if (!getColumnIdFromDndId(String(active.id))) {
+            dragClickGuardRef.current = { taskId: String(active.id), expiresAt: Date.now() + 800 };
+        }
         setActiveTaskId(null);
         setActiveColumnId(null);
         setColumnDragSnapshot(null);
@@ -2007,7 +2038,7 @@ export default function ProjectWorkspace({
             flushPendingRealtimeSync();
             setTasks(previousTasks);
             void queryClient.invalidateQueries({
-                queryKey: taskQueryKey(project.id),
+                queryKey: taskQueryKey(project.id, currentUserId ?? null),
             });
             toast.error(
                 "Não foi possível reordenar as tarefas. Tente novamente.",
@@ -2075,12 +2106,12 @@ export default function ProjectWorkspace({
                 if (undone) return;
                 try {
                     await deleteTask(project.id, target.id);
-                    void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+                    void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id, currentUserId ?? null) });
                     toast.success("Tarefa excluída.");
                 }
                 catch {
                     setTasks((items) => [...items, target]);
-                    void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id) });
+                    void queryClient.invalidateQueries({ queryKey: taskQueryKey(project.id, currentUserId ?? null) });
                     toast.error("Não foi possível excluir a tarefa.");
                 }
             }, 7000);
@@ -2108,7 +2139,7 @@ export default function ProjectWorkspace({
                     ),
                 );
                 void queryClient.invalidateQueries({
-                    queryKey: taskQueryKey(project.id),
+                    queryKey: taskQueryKey(project.id, currentUserId ?? null),
                 });
                 toast.success("Tarefa atualizada com sucesso!");
             } else {
@@ -2121,7 +2152,7 @@ export default function ProjectWorkspace({
                 });
                 setTasks((prevTasks) => [...prevTasks, newTask]);
                 void queryClient.invalidateQueries({
-                    queryKey: taskQueryKey(project.id),
+                    queryKey: taskQueryKey(project.id, currentUserId ?? null),
                 });
                 toast.success("Tarefa criada com sucesso!");
             }
@@ -2141,12 +2172,12 @@ export default function ProjectWorkspace({
         );
         setSelectedTask(updatedTask);
         void queryClient.invalidateQueries({
-            queryKey: taskQueryKey(project.id),
+            queryKey: taskQueryKey(project.id, currentUserId ?? null),
         });
     }
 
     function handleProjectLabelsChanged(updatedLabels: ProjectLabel[]) {
-        queryClient.setQueryData(projectLabelsQueryKey(project.id), updatedLabels);
+        queryClient.setQueryData(projectLabelsQueryKey(project.id, currentUserId ?? null), updatedLabels);
         const labelsById = new Map(updatedLabels.map((label) => [label.id, label]));
         const updateTaskLabels = (task: Task): Task => ({
             ...task,
@@ -2179,11 +2210,11 @@ export default function ProjectWorkspace({
                         <h1 title={currentProject.name} className="truncate text-base font-semibold leading-5 tracking-tight sm:text-lg">{currentProject.name}</h1>
                     </div>
                 </div>
-                <div className="relative shrink-0">
+                <div ref={headerActionsRef} className="relative shrink-0">
                     <button type="button" aria-label="Mais ações do projeto" aria-expanded={isHeaderActionsOpen} onClick={() => setIsHeaderActionsOpen((open) => !open)} className="grid size-9 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:bg-secondary md:hidden">
                         <MoreHorizontal size={18} aria-hidden="true" />
                     </button>
-                    <div className={`${isHeaderActionsOpen ? "flex" : "hidden"} absolute right-0 top-full z-[90] mt-2 flex-col gap-1 rounded-lg border border-border bg-popover p-2 shadow-lg md:static md:mt-0 md:flex md:flex-row md:items-center md:gap-1 md:border-0 md:bg-transparent md:p-0 md:shadow-none`}>
+                    <div onClickCapture={(event) => { if ((event.target as HTMLElement).closest("button")) setIsHeaderActionsOpen(false); }} className={`${isHeaderActionsOpen ? "flex" : "hidden"} absolute right-0 top-full z-[90] mt-2 max-h-[calc(100dvh-5rem-env(safe-area-inset-bottom))] w-[min(18rem,calc(100vw-1.5rem))] flex-col gap-1 overflow-y-auto rounded-lg border border-border bg-popover p-2 shadow-lg md:static md:mt-0 md:flex md:flex-row md:items-center md:gap-1 md:border-0 md:bg-transparent md:p-0 md:shadow-none`}>
                     {taskQuery.isFetching && !taskQuery.isPending && (
                         <span
                             role="status"
@@ -2204,9 +2235,10 @@ export default function ProjectWorkspace({
                         aria-haspopup="dialog"
                         aria-pressed={selectedLabelIds.length > 0}
                         title="Filtrar e gerenciar etiquetas"
-                        className={`relative isolate grid size-10 shrink-0 place-items-center overflow-visible rounded-lg border bg-card transition hover:border-primary/50 hover:bg-secondary hover:text-foreground ${selectedLabelIds.length ? "border-primary/50 text-primary" : "border-border text-muted-foreground"}`}
+                        className={`group relative isolate flex min-h-11 w-full shrink-0 items-center justify-start gap-3 overflow-visible rounded-md px-3 text-left transition hover:bg-secondary hover:text-foreground md:grid md:size-10 md:min-h-0 md:w-10 md:place-items-center md:justify-center md:gap-0 md:rounded-lg md:border md:bg-card md:px-0 md:hover:border-primary/50 ${selectedLabelIds.length ? "text-primary md:border-primary/50" : "text-muted-foreground md:border-border"}`}
                     >
                         <Tag size={16} aria-hidden="true" />
+                        <span className="text-sm md:hidden">Etiquetas</span><span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-popover px-2 py-1 text-xs text-popover-foreground opacity-0 shadow-lg transition group-hover:opacity-100 group-focus-visible:opacity-100 md:block">Etiquetas</span>
                         {selectedLabelIds.length > 0 && <span aria-hidden="true" className="absolute right-0 top-0 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[9px] font-bold leading-none text-primary-foreground">{selectedLabelIds.length}</span>}
                     </button>
                     <button
@@ -2215,20 +2247,21 @@ export default function ProjectWorkspace({
                         aria-label="Filtrar tarefas atribuídas a mim"
                         aria-pressed={assignedToMeOnly}
                         title={assignedToMeOnly ? "Mostrar todas as tarefas" : "Atribuídas a mim"}
-                        className={`grid size-10 shrink-0 place-items-center rounded-lg border bg-card transition hover:border-primary/50 hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${assignedToMeOnly ? "border-primary/50 text-primary" : "border-border text-muted-foreground"}`}
+                        className={`group relative flex min-h-11 w-full shrink-0 items-center justify-start gap-3 rounded-md px-3 text-left transition hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 md:grid md:size-10 md:min-h-0 md:w-10 md:place-items-center md:justify-center md:gap-0 md:rounded-lg md:border md:bg-card md:px-0 md:hover:border-primary/50 ${assignedToMeOnly ? "text-primary md:border-primary/50" : "text-muted-foreground md:border-border"}`}
                     >
                         <UserRoundCheck size={16} aria-hidden="true" />
+                        <span className="text-sm md:hidden">Atribuídas a mim</span><span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-popover px-2 py-1 text-xs text-popover-foreground opacity-0 shadow-lg transition group-hover:opacity-100 group-focus-visible:opacity-100 md:block">Atribuídas a mim</span>
                     </button>
-                    <NotificationCenter />
                     {isOwner && (
                         <button
                             type="button"
                             onClick={() => setIsMembersModalOpen(true)}
                             aria-label="Gerenciar membros do projeto"
                             title="Membros do projeto"
-                            className="grid size-10 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground"
+                            className="group relative flex min-h-11 w-full shrink-0 items-center justify-start gap-3 rounded-md px-3 text-left text-muted-foreground transition hover:bg-secondary hover:text-foreground md:grid md:size-10 md:min-h-0 md:w-10 md:place-items-center md:justify-center md:gap-0 md:rounded-lg md:border md:border-border md:bg-card md:px-0 md:hover:border-primary/50"
                         >
                             <Users size={16} aria-hidden="true" />
+                            <span className="text-sm md:hidden">Membros do projeto</span><span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-popover px-2 py-1 text-xs text-popover-foreground opacity-0 shadow-lg transition group-hover:opacity-100 group-focus-visible:opacity-100 md:block">Membros do projeto</span>
                         </button>
                     )}
                     {isOwner && (
@@ -2237,9 +2270,10 @@ export default function ProjectWorkspace({
                             onClick={() => openEditProjectModal(currentProject)}
                             aria-label="Editar projeto"
                             title="Editar projeto"
-                            className="grid size-10 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-primary/50 hover:bg-secondary hover:text-foreground"
+                            className="group relative flex min-h-11 w-full shrink-0 items-center justify-start gap-3 rounded-md px-3 text-left text-muted-foreground transition hover:bg-secondary hover:text-foreground md:grid md:size-10 md:min-h-0 md:w-10 md:place-items-center md:justify-center md:gap-0 md:rounded-lg md:border md:border-border md:bg-card md:px-0 md:hover:border-primary/50"
                         >
                             <Settings size={16} aria-hidden="true" />
+                            <span className="text-sm md:hidden">Editar projeto</span><span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-popover px-2 py-1 text-xs text-popover-foreground opacity-0 shadow-lg transition group-hover:opacity-100 group-focus-visible:opacity-100 md:block">Editar projeto</span>
                         </button>
                     )}
                     </div>
@@ -2322,6 +2356,19 @@ export default function ProjectWorkspace({
                             onPointerUp={handleBoardPointerUp}
                             onPointerCancel={handleBoardPointerUp}
                             onLostPointerCapture={handleBoardPointerUp}
+                            onClickCapture={(event) => {
+                                const guard = dragClickGuardRef.current;
+                                const card = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-task-id]") : null;
+                                if (!guard || Date.now() > guard.expiresAt) {
+                                    dragClickGuardRef.current = null;
+                                    return;
+                                }
+                                if (card?.dataset.taskId === guard.taskId) {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    dragClickGuardRef.current = null;
+                                }
+                            }}
                             className={`${taskView === "board"
                                 ? "flex min-h-0 min-w-0 flex-1 items-start gap-3 overflow-x-auto overflow-y-hidden overscroll-x-contain pt-3 pb-4 md:gap-3"
                             : "flex min-w-0 w-full flex-col overflow-visible pb-3"} ${taskView === "board" && hasHorizontalBoardOverflow ? "cursor-grab" : ""} ${isBoardPanning ? "cursor-grabbing select-none" : ""}`}

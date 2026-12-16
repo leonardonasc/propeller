@@ -8,8 +8,17 @@ import type { ProjectLabel } from "../schemas/project-labels";
 import { API_BASE_PATH } from "./api";
 import { notifyProjectChanged } from "../realtime/project-realtime";
 
-export const taskQueryKey = (projectId: string) =>
-    ["projects", projectId, "tasks"] as const;
+export const taskQueryKey = (projectId: string, userId: string | null) =>
+    ["users", userId, "projects", projectId, "tasks"] as const;
+
+export const taskTimelineQueryPrefix = (projectId: string, userId: string | null) =>
+    ["users", userId, "projects", projectId, "task-timeline"] as const;
+
+export const taskCommentsQueryKey = (projectId: string, taskId: string, userId: string | null) =>
+    [...taskTimelineQueryPrefix(projectId, userId), taskId, "comments"] as const;
+
+export const taskActivitiesQueryKey = (projectId: string, taskId: string, userId: string | null) =>
+    [...taskTimelineQueryPrefix(projectId, userId), taskId, "activities"] as const;
 
 export class TaskConflictError extends Error {}
 

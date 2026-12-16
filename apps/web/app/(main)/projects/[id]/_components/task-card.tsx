@@ -94,6 +94,7 @@ export default function TaskCard({
             }}
             {...(!preview ? attributes : {})}
             {...(!preview ? listeners : {})}
+            data-task-id={task.id}
             tabIndex={isOverlay || preview ? -1 : 0}
             onClick={() => {
                 if (isOverlay || preview) return
@@ -104,6 +105,9 @@ export default function TaskCard({
                 if (target instanceof Element && target.closest("button, a, input, textarea, select, option, summary, [role='button'], [role='menu'], [role='menuitem'], [contenteditable='true'], [data-no-task-drag]")) {
                     event.stopPropagation()
                 }
+            }}
+            onContextMenu={(event) => {
+                if (!isOverlay && !preview && event.button === 0) event.preventDefault()
             }}
             onKeyDown={(event) => {
                 if (preview) return

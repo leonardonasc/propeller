@@ -1,11 +1,12 @@
 "use client"
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createPortal } from "react-dom";
 import DatePicker from "react-datepicker";
 import "../../../../datepicker.css";
 import { Activity, CalendarDays, ChevronDown, CheckCircle2, Flag, LoaderCircle, MessageSquare, Paperclip, Pencil, Plus, Search, Send, Tag, Trash2, UserRound, X, Check } from "lucide-react"
-import { addTaskLabel, createTaskComment, deleteTaskComment, getTask, getTaskActivities, getTaskComments, removeTaskLabel, TaskConflictError, updateTask, updateTaskComment } from "../../../../src/services/tasks";
+import { addTaskLabel, createTaskComment, deleteTaskComment, getTask, getTaskActivities, getTaskComments, removeTaskLabel, taskActivitiesQueryKey, taskCommentsQueryKey, TaskConflictError, updateTask, updateTaskComment } from "../../../../src/services/tasks";
 import type { Task, TaskActivity, TaskComment, UpdateTaskInput } from "../../../../src/schemas/tasks";
 import type { ProjectLabel } from "../../../../src/schemas/project-labels";
 import { createTaskSchemaForPlan, getTaskDescriptionLimit, updateTaskSchemaForPlan, type TaskPlan } from "../../../../src/schemas/tasks";
@@ -15,7 +16,6 @@ import { UserAvatar } from "../../../../../components/user-avatar";
 import type { ProjectColumn } from "../../../../src/schemas/project";
 import ProjectLabelBadge from "./project-label-badge";
 import { Select } from "../../../../src/components/select";
-import { subscribeToProject } from "../../../../src/realtime/project-realtime";
 
 export type TaskStatus = string
 export interface TaskFormData {
@@ -151,12 +151,8 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
     const [hasDescriptionDraft, setHasDescriptionDraft] = useState(false)
     const [isStaleDescriptionDraft, setIsStaleDescriptionDraft] = useState(false)
     const [savingDescription, setSavingDescription] = useState(false)
-    const [comments, setComments] = useState<TaskComment[]>([])
-    const [activities, setActivities] = useState<TaskActivity[]>([])
     const [comment, setComment] = useState("")
     const [hasCommentDraft, setHasCommentDraft] = useState(false)
-    const [loadingComments, setLoadingComments] = useState(false)
-    const [loadingActivities, setLoadingActivities] = useState(false)
     const [sending, setSending] = useState(false)
     const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
     const [editingText, setEditingText] = useState("")
@@ -182,6 +178,27 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
     const descriptionLimit = getTaskDescriptionLimit(plan)
     const { data: session } = authClient.useSession()
     const userId = session?.user.id
+    const queryClient = useQueryClient()
+    const commentsQuery = useQuery({
+        queryKey: taskCommentsQueryKey(projectId, task?.id ?? "", userId ?? null),
+        queryFn: () => getTaskComments(projectId, task!.id),
+        enabled: open && Boolean(task && userId),
+        staleTime: 30_000,
+        gcTime: 5 * 60_000,
+        refetchOnMount: true,
+    })
+    const activitiesQuery = useQuery({
+        queryKey: taskActivitiesQueryKey(projectId, task?.id ?? "", userId ?? null),
+        queryFn: () => getTaskActivities(projectId, task!.id),
+        enabled: open && Boolean(task && userId),
+        staleTime: 30_000,
+        gcTime: 5 * 60_000,
+        refetchOnMount: true,
+    })
+    const comments = commentsQuery.data ?? []
+    const activities = activitiesQuery.data ?? []
+    const loadingComments = commentsQuery.isPending
+    const loadingActivities = activitiesQuery.isPending
     const matchingLabels = projectLabels.filter((label) =>
         label.name.toLocaleLowerCase("pt-BR").includes(labelSearch.trim().toLocaleLowerCase("pt-BR")),
     )
@@ -297,8 +314,6 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
         setIsEditingDescription(false)
         setHasDescriptionDraft(false)
         setIsStaleDescriptionDraft(false)
-        setComments([])
-        setActivities([])
         setComment("")
         setHasCommentDraft(false)
         setEditingCommentId(null); setEditingText("");
@@ -357,13 +372,19 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
                 toast.error("Não foi possível recuperar o rascunho local da descrição.")
             }
         }
-        if (task) {
-            setLoadingComments(true);
-            getTaskComments(projectId, task.id).then(setComments).catch(() => toast.error("Não foi possível carregar os comentários.")).finally(() => setLoadingComments(false));
-            setLoadingActivities(true)
-            getTaskActivities(projectId, task.id).then(setActivities).catch(() => toast.error("Não foi possível carregar o histórico de atividades.")).finally(() => setLoadingActivities(false))
-        }
     }, [open, task, projectId, columns, initialColumnId, descriptionDraftKey, commentDraftKey])
+
+    useEffect(() => {
+        if (commentsQuery.isError && !commentsQuery.data) {
+            toast.error("Não foi possível carregar os comentários.")
+        }
+    }, [commentsQuery.data, commentsQuery.isError])
+
+    useEffect(() => {
+        if (activitiesQuery.isError && !activitiesQuery.data) {
+            toast.error("Não foi possível carregar o histórico de atividades.")
+        }
+    }, [activitiesQuery.data, activitiesQuery.isError])
 
     useEffect(() => {
         if (!open || !task || !initializedTaskKey.current) return;
@@ -407,17 +428,6 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
         }, [open, confirmTaskDelete, commentToDelete, isAssigneePickerOpen, isLabelPickerOpen, isEditing, isTitleEditing, task, form.title, form.description, form.status, form.priority, form.dueDate, initialColumnId, columns, requestClose]);
-
-    useEffect(() => {
-        if (!open || !task) return;
-        return subscribeToProject(projectId, (message) => {
-            if (message.scope !== "comments") return;
-            void Promise.all([
-                getTaskComments(projectId, task.id).then(setComments),
-                getTaskActivities(projectId, task.id).then(setActivities),
-            ]).catch(() => toast.error("N\u00e3o foi possível atualizar a atividade da tarefa."));
-        });
-    }, [open, projectId, task?.id]);
 
     if (!open) return null
     const timelineEntries: TimelineEntry[] = [
@@ -562,9 +572,10 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
             setIsStaleDescriptionDraft(false)
             setIsEditingDescription(false)
             onTaskUpdated(updatedTask)
-            void getTaskActivities(projectId, task.id)
-                .then(setActivities)
-                .catch(() => toast.error("Não foi possível atualizar o histórico de atividades."))
+            void queryClient.invalidateQueries({
+                queryKey: taskActivitiesQueryKey(projectId, task.id, userId ?? null),
+                exact: true,
+            })
             toast.success("Descrição atualizada.")
         } catch (error) {
             if (error instanceof TaskConflictError) {
@@ -634,7 +645,10 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
         setSending(true);
         try {
             const created = await createTaskComment(projectId, task.id, comment)
-            setComments((items) => [...items, created])
+            queryClient.setQueryData<TaskComment[]>(
+                taskCommentsQueryKey(projectId, task.id, userId ?? null),
+                (items = []) => items.some((item) => item.id === created.id) ? items : [...items, created],
+            )
             removeCommentDraft()
             setComment("")
             setHasCommentDraft(false)
@@ -646,7 +660,10 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
         if (!task || !editingText.trim()) return;
         try {
             const updated = await updateTaskComment(projectId, task.id, commentId, editingText);
-            setComments((items) => items.map((item) => item.id === commentId ? updated : item));
+            queryClient.setQueryData<TaskComment[]>(
+                taskCommentsQueryKey(projectId, task.id, userId ?? null),
+                (items = []) => items.map((item) => item.id === commentId ? updated : item),
+            )
             setEditingCommentId(null);
             setEditingText("");
             toast.success("Comentário atualizado.");
@@ -659,7 +676,10 @@ export default function TaskModal({ open, projectId, onClose, onSubmit, onDelete
         setIsDeletingComment(true);
         try {
             await deleteTaskComment(projectId, task.id, commentId);
-            setComments((items) => items.filter((item) => item.id !== commentId));
+            queryClient.setQueryData<TaskComment[]>(
+                taskCommentsQueryKey(projectId, task.id, userId ?? null),
+                (items = []) => items.filter((item) => item.id !== commentId),
+            )
             setEditingCommentId(null);
             setCommentToDelete(null);
             toast.success("Coment\u00e1rio exclu\u00eddo.");

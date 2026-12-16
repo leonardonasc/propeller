@@ -12,8 +12,8 @@ import type {
 import { API_BASE_PATH } from "./api";
 import { notifyProjectChanged } from "../realtime/project-realtime";
 
-export const projectLabelsQueryKey = (projectId: string) =>
-    ["projects", projectId, "labels"] as const;
+export const projectLabelsQueryKey = (projectId: string, userId: string | null) =>
+    ["users", userId, "projects", projectId, "labels"] as const;
 
 async function getErrorMessage(response: Response, fallback: string) {
     const result: unknown = await response.json();
