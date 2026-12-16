@@ -871,7 +871,6 @@ function TaskColumn({
         <section
             ref={setNodeRef}
             style={{
-                borderTopColor: column.color,
                 transform: transform
                     ? `translate3d(${transform.x}px, ${transform.y}px, 0) scaleX(${transform.scaleX}) rotate(${isDragging ? "-2deg" : "0deg"}) scaleY(${transform.scaleY})`
                     : undefined,
@@ -880,7 +879,7 @@ function TaskColumn({
             id={`column-panel-${column.id}`}
             role="region"
             aria-label={`Coluna ${column.name}`}
-            className={`flex h-fit max-h-full w-[min(88vw,17.5rem)] max-w-full shrink-0 min-h-0 min-w-0 cursor-auto flex-col rounded-md border border-t-2 p-2.5 transition-colors md:w-[17.5rem] ${isOver
+            className={`flex h-fit max-h-full w-[min(88vw,17.5rem)] max-w-full shrink-0 min-h-0 min-w-0 cursor-auto flex-col rounded-md border p-2.5 transition-colors md:w-[17.5rem] ${isOver
                 ? "border-primary/60 bg-primary/5"
                 : "border-border bg-[var(--column-surface)]"
                 } ${isDragging ? "relative z-10 opacity-0" : ""} md:flex`}
