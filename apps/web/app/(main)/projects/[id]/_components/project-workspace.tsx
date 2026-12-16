@@ -1,10 +1,15 @@
 "use client";
 
 import {
+    cloneElement,
     useEffect,
+    useLayoutEffect,
     useMemo,
     useRef,
     useState,
+    useId,
+    type CSSProperties,
+    type ReactElement,
     type PointerEvent as ReactPointerEvent,
     type PointerEventHandler,
     type ReactNode,
@@ -117,6 +122,63 @@ import {
 type TaskStatus = Task["status"];
 const COLUMN_DND_ID_PREFIX = "column:";
 const EMPTY_PROJECT_LABELS: ProjectLabel[] = [];
+
+function ProjectActionTooltip({ label, children }: { label: string; children: ReactElement<{ "aria-describedby"?: string }> }) {
+    const id = useId();
+    const wrapperRef = useRef<HTMLSpanElement>(null);
+    const tooltipRef = useRef<HTMLSpanElement>(null);
+    const [open, setOpen] = useState(false);
+    const [position, setPosition] = useState({ top: 0, left: 0 });
+    const [themeColors, setThemeColors] = useState<CSSProperties>({});
+
+    useLayoutEffect(() => {
+        if (!open || !wrapperRef.current || !tooltipRef.current) return;
+        const update = () => {
+            const trigger = wrapperRef.current?.querySelector("button");
+            const tooltip = tooltipRef.current;
+            if (!trigger || !tooltip) return;
+            const rect = trigger.getBoundingClientRect();
+            const tip = tooltip.getBoundingClientRect();
+            const margin = 8;
+            const below = rect.bottom + margin + tip.height <= window.innerHeight - margin;
+            const top = below
+                ? rect.bottom + margin
+                : Math.max(margin, rect.top - tip.height - margin);
+            const left = Math.min(
+                Math.max(margin, rect.left + rect.width / 2 - tip.width / 2),
+                window.innerWidth - tip.width - margin,
+            );
+            setPosition({ top, left });
+            const appStyle = getComputedStyle(document.getElementById("main-app") ?? document.documentElement);
+            setThemeColors({
+                backgroundColor: appStyle.getPropertyValue("--popover").trim(),
+                color: appStyle.getPropertyValue("--popover-foreground").trim(),
+                borderColor: appStyle.getPropertyValue("--border").trim(),
+            });
+        };
+        update();
+        window.addEventListener("resize", update);
+        window.addEventListener("scroll", update, true);
+        return () => {
+            window.removeEventListener("resize", update);
+            window.removeEventListener("scroll", update, true);
+        };
+    }, [open]);
+
+    return (
+        <span ref={wrapperRef} className="contents" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)} onFocusCapture={() => setOpen(true)} onBlurCapture={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+        }}>
+            {cloneElement(children, { "aria-describedby": open ? id : undefined })}
+            {open && typeof document !== "undefined" && createPortal(
+                <span ref={tooltipRef} id={id} role="tooltip" style={{ ...position, ...themeColors, position: "fixed", maxWidth: "calc(100vw - 16px)" }} className="pointer-events-none z-[200] whitespace-nowrap rounded-md border px-2 py-1 text-xs shadow-lg">
+                    {label}
+                </span>,
+                document.body,
+            )}
+        </span>
+    );
+}
 
 function getColumnIdFromDndId(id: string) {
     return id.startsWith(COLUMN_DND_ID_PREFIX)
@@ -2196,25 +2258,25 @@ export default function ProjectWorkspace({
     }
 
     return (
-        <div className={`flex min-w-0 flex-col gap-3 text-foreground ${taskView === "board" ? "min-h-0 flex-1" : ""}`}>
-            <header className="flex min-h-12 shrink-0 items-center justify-between gap-3 rounded-md border border-border/80 bg-card/70 px-2.5 py-1.5 sm:px-3">
-                <div className="flex min-w-0 items-center gap-2.5">
+        <div className={`flex min-w-0 flex-col gap-2 md:w-full text-foreground ${taskView === "board" ? "min-h-0 flex-1" : ""}`}>
+            <header className="flex shrink-0 flex-col gap-1 pb-0.5 md:w-full">
+              <div className="flex min-h-11 min-w-0 items-center justify-between gap-2 md:w-full">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
                     <Link
                         href="/projects"
                         aria-label="Voltar para projetos"
-                        className="grid size-9 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        title="Voltar para projetos"
+                        className="grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:size-6"
                     >
                         <ArrowLeft size={19} aria-hidden="true" />
                     </Link>
-                    <div className="min-w-0">
-                        <h1 title={currentProject.name} className="truncate text-base font-semibold leading-5 tracking-tight sm:text-lg">{currentProject.name}</h1>
-                    </div>
+                    <h1 title={currentProject.name} className="min-w-0 flex-1 truncate text-base font-semibold leading-5 tracking-tight sm:text-lg">{currentProject.name}</h1>
                 </div>
-                <div ref={headerActionsRef} className="relative shrink-0">
-                    <button type="button" aria-label="Mais ações do projeto" aria-expanded={isHeaderActionsOpen} onClick={() => setIsHeaderActionsOpen((open) => !open)} className="grid size-9 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:bg-secondary md:hidden">
+                <div ref={headerActionsRef} className="relative shrink-0 md:hidden">
+                    <button type="button" aria-label="Mais ações do projeto" title="Mais ações do projeto" aria-expanded={isHeaderActionsOpen} onClick={() => setIsHeaderActionsOpen((open) => !open)} className="grid size-10 place-items-center rounded-md text-muted-foreground transition hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden">
                         <MoreHorizontal size={18} aria-hidden="true" />
                     </button>
-                    <div onClickCapture={(event) => { if ((event.target as HTMLElement).closest("button")) setIsHeaderActionsOpen(false); }} className={`${isHeaderActionsOpen ? "flex" : "hidden"} absolute right-0 top-full z-[90] mt-2 max-h-[calc(100dvh-5rem-env(safe-area-inset-bottom))] w-[min(18rem,calc(100vw-1.5rem))] flex-col gap-1 overflow-y-auto rounded-lg border border-border bg-popover p-2 shadow-lg md:static md:mt-0 md:flex md:flex-row md:items-center md:gap-1 md:border-0 md:bg-transparent md:p-0 md:shadow-none`}>
+                    <div onClickCapture={(event) => { if ((event.target as HTMLElement).closest("button")) setIsHeaderActionsOpen(false); }} className={`${isHeaderActionsOpen ? "flex" : "hidden"} absolute right-0 top-full z-[90] mt-1 max-h-[calc(100dvh-5rem-env(safe-area-inset-bottom))] w-[min(15rem,calc(100vw-2rem))] flex-col gap-0.5 overflow-y-auto rounded-xl border border-border bg-popover p-1.5 shadow-lg`}>
                     {taskQuery.isFetching && !taskQuery.isPending && (
                         <span
                             role="status"
@@ -2235,7 +2297,7 @@ export default function ProjectWorkspace({
                         aria-haspopup="dialog"
                         aria-pressed={selectedLabelIds.length > 0}
                         title="Filtrar e gerenciar etiquetas"
-                        className={`group relative isolate flex min-h-11 w-full shrink-0 items-center justify-start gap-3 overflow-visible rounded-md px-3 text-left transition hover:bg-secondary hover:text-foreground md:grid md:size-10 md:min-h-0 md:w-10 md:place-items-center md:justify-center md:gap-0 md:rounded-lg md:border md:bg-card md:px-0 md:hover:border-primary/50 ${selectedLabelIds.length ? "text-primary md:border-primary/50" : "text-muted-foreground md:border-border"}`}
+                        className={`group relative isolate flex min-h-11 w-full shrink-0 items-center justify-start gap-3 overflow-visible rounded-md px-3 text-left transition hover:bg-secondary hover:text-foreground md:grid md:size-10 md:min-h-0 md:w-10 md:shrink-0 md:place-items-center md:justify-center md:gap-0 md:rounded-md md:border-0 md:bg-transparent md:px-0 md:hover:bg-secondary md:focus-visible:outline-none md:focus-visible:ring-2 md:focus-visible:ring-ring ${selectedLabelIds.length ? "text-primary md:bg-primary/10" : "text-muted-foreground"}`}
                     >
                         <Tag size={16} aria-hidden="true" />
                         <span className="text-sm md:hidden">Etiquetas</span><span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-popover px-2 py-1 text-xs text-popover-foreground opacity-0 shadow-lg transition group-hover:opacity-100 group-focus-visible:opacity-100 md:block">Etiquetas</span>
@@ -2247,7 +2309,7 @@ export default function ProjectWorkspace({
                         aria-label="Filtrar tarefas atribuídas a mim"
                         aria-pressed={assignedToMeOnly}
                         title={assignedToMeOnly ? "Mostrar todas as tarefas" : "Atribuídas a mim"}
-                        className={`group relative flex min-h-11 w-full shrink-0 items-center justify-start gap-3 rounded-md px-3 text-left transition hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 md:grid md:size-10 md:min-h-0 md:w-10 md:place-items-center md:justify-center md:gap-0 md:rounded-lg md:border md:bg-card md:px-0 md:hover:border-primary/50 ${assignedToMeOnly ? "text-primary md:border-primary/50" : "text-muted-foreground md:border-border"}`}
+                        className={`group relative flex min-h-11 w-full shrink-0 items-center justify-start gap-3 rounded-md px-3 text-left transition hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 md:grid md:size-10 md:min-h-0 md:w-10 md:shrink-0 md:place-items-center md:justify-center md:gap-0 md:rounded-md md:border-0 md:bg-transparent md:px-0 md:hover:bg-secondary md:focus-visible:outline-none md:focus-visible:ring-2 md:focus-visible:ring-ring ${assignedToMeOnly ? "text-primary md:bg-primary/10" : "text-muted-foreground"}`}
                     >
                         <UserRoundCheck size={16} aria-hidden="true" />
                         <span className="text-sm md:hidden">Atribuídas a mim</span><span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-popover px-2 py-1 text-xs text-popover-foreground opacity-0 shadow-lg transition group-hover:opacity-100 group-focus-visible:opacity-100 md:block">Atribuídas a mim</span>
@@ -2258,7 +2320,7 @@ export default function ProjectWorkspace({
                             onClick={() => setIsMembersModalOpen(true)}
                             aria-label="Gerenciar membros do projeto"
                             title="Membros do projeto"
-                            className="group relative flex min-h-11 w-full shrink-0 items-center justify-start gap-3 rounded-md px-3 text-left text-muted-foreground transition hover:bg-secondary hover:text-foreground md:grid md:size-10 md:min-h-0 md:w-10 md:place-items-center md:justify-center md:gap-0 md:rounded-lg md:border md:border-border md:bg-card md:px-0 md:hover:border-primary/50"
+                            className="group relative flex min-h-11 w-full shrink-0 items-center justify-start gap-3 rounded-md px-3 text-left text-muted-foreground transition hover:bg-secondary hover:text-foreground md:grid md:size-10 md:min-h-0 md:w-10 md:shrink-0 md:place-items-center md:justify-center md:gap-0 md:rounded-md md:border-0 md:bg-transparent md:px-0 md:hover:bg-secondary md:focus-visible:outline-none md:focus-visible:ring-2 md:focus-visible:ring-ring"
                         >
                             <Users size={16} aria-hidden="true" />
                             <span className="text-sm md:hidden">Membros do projeto</span><span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-popover px-2 py-1 text-xs text-popover-foreground opacity-0 shadow-lg transition group-hover:opacity-100 group-focus-visible:opacity-100 md:block">Membros do projeto</span>
@@ -2270,7 +2332,7 @@ export default function ProjectWorkspace({
                             onClick={() => openEditProjectModal(currentProject)}
                             aria-label="Editar projeto"
                             title="Editar projeto"
-                            className="group relative flex min-h-11 w-full shrink-0 items-center justify-start gap-3 rounded-md px-3 text-left text-muted-foreground transition hover:bg-secondary hover:text-foreground md:grid md:size-10 md:min-h-0 md:w-10 md:place-items-center md:justify-center md:gap-0 md:rounded-lg md:border md:border-border md:bg-card md:px-0 md:hover:border-primary/50"
+                            className="group relative flex min-h-11 w-full shrink-0 items-center justify-start gap-3 rounded-md px-3 text-left text-muted-foreground transition hover:bg-secondary hover:text-foreground md:grid md:size-10 md:min-h-0 md:w-10 md:shrink-0 md:place-items-center md:justify-center md:gap-0 md:rounded-md md:border-0 md:bg-transparent md:px-0 md:hover:bg-secondary md:focus-visible:outline-none md:focus-visible:ring-2 md:focus-visible:ring-ring"
                         >
                             <Settings size={16} aria-hidden="true" />
                             <span className="text-sm md:hidden">Editar projeto</span><span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-popover px-2 py-1 text-xs text-popover-foreground opacity-0 shadow-lg transition group-hover:opacity-100 group-focus-visible:opacity-100 md:block">Editar projeto</span>
@@ -2278,6 +2340,31 @@ export default function ProjectWorkspace({
                     )}
                     </div>
                 </div>
+                <div className="hidden shrink-0 items-center gap-1 md:ml-auto md:flex">
+                    {taskQuery.isFetching && !taskQuery.isPending && <span role="status" aria-label="Atualizando tarefas" title="Atualizando tarefas" className="grid size-5 place-items-center text-muted-foreground"><LoaderCircle size={16} className="animate-spin" aria-hidden="true" /></span>}
+                    <ProjectActionTooltip label="Etiquetas">
+                        <button type="button" onClick={() => setIsLabelsModalOpen(true)} aria-label={`Etiquetas${selectedLabelIds.length ? `, ${selectedLabelIds.length} filtros ativos` : ""}`} aria-haspopup="dialog" aria-pressed={selectedLabelIds.length > 0} className={`relative grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground transition hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selectedLabelIds.length ? "bg-primary/10 text-primary" : ""}`}>
+                            <Tag size={16} aria-hidden="true" />
+                            {selectedLabelIds.length > 0 && <span aria-hidden="true" className="absolute right-0 top-0 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[9px] font-bold leading-none text-primary-foreground">{selectedLabelIds.length}</span>}
+                        </button>
+                    </ProjectActionTooltip>
+                    <ProjectActionTooltip label={assignedToMeOnly ? "Mostrar todas as tarefas" : "Atribuídas a mim"}>
+                        <button type="button" onClick={() => setAssignedToMeOnly((current) => !current)} aria-label="Filtrar tarefas atribuídas a mim" aria-pressed={assignedToMeOnly} className={`grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground transition hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${assignedToMeOnly ? "bg-primary/10 text-primary" : ""}`}>
+                            <UserRoundCheck size={16} aria-hidden="true" />
+                        </button>
+                    </ProjectActionTooltip>
+                    {isOwner && <ProjectActionTooltip label="Membros do projeto">
+                        <button type="button" onClick={() => setIsMembersModalOpen(true)} aria-label="Gerenciar membros do projeto" className="grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground transition hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Users size={16} aria-hidden="true" /></button>
+                    </ProjectActionTooltip>}
+                    {isOwner && <ProjectActionTooltip label="Editar projeto">
+                        <button type="button" onClick={() => openEditProjectModal(currentProject)} aria-label="Editar projeto" className="grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground transition hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Settings size={16} aria-hidden="true" /></button>
+                    </ProjectActionTooltip>}
+                </div>
+              </div>
+              <UnderlineTabs label="Visualização do projeto" items={[
+                { id: "board", label: "Quadro", count: visibleColumns.length, selected: taskView === "board", onSelect: () => selectTaskView("board"), panelId: "project-board-panel" },
+                { id: "archived", label: "Arquivados", count: archivedTaskCount + archivedColumns.length, selected: taskView === "archived", onSelect: () => selectTaskView("archived"), panelId: "project-archive-panel" },
+              ]} />
             </header>
             {error && (
                 <p role="alert" className="rounded-lg border border-danger/20 bg-danger/10 px-4 py-3 text-sm text-danger">
@@ -2321,12 +2408,6 @@ export default function ProjectWorkspace({
                             </button>
                         </div>
                     )}
-                    <div className="shrink-0">
-                        <UnderlineTabs label="Visualização do projeto" items={[
-                            { id: "board", label: "Quadro", count: visibleColumns.length, selected: taskView === "board", onSelect: () => selectTaskView("board"), panelId: "project-board-panel" },
-                            { id: "archived", label: "Arquivados", count: archivedTaskCount + archivedColumns.length, selected: taskView === "archived", onSelect: () => selectTaskView("archived"), panelId: "project-archive-panel" },
-                        ]} />
-                    </div>
                     <DndContext
                         id="project-workspace-dnd"
                         sensors={sensors}
