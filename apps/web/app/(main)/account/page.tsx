@@ -37,7 +37,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
   });
 
   return (
-    <div className="w-full space-y-5 pb-8">
+    <div data-mobile-scroll-content className="w-full flex-none space-y-5 pb-[calc(var(--mobile-nav-height)+var(--mobile-nav-offset)+env(safe-area-inset-bottom)+1rem)] md:pb-8">
       <PageHeader eyebrow="Sua conta" icon={UserRound} title="Minha conta" description="Gerencie seu perfil e suas preferências." />
       <UnderlineTabs label="Seções da conta" items={tabs.map((item) => ({
         ...item,

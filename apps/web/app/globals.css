@@ -449,8 +449,19 @@ html {
   color-scheme: light;
 }
 
+#main-app {
+  --mobile-nav-height: 3.875rem;
+  --mobile-nav-offset: 0.5rem;
+}
+
+@media (max-width: 767px) {
+  #main-app main:has([data-mobile-scroll-content]) {
+    padding-bottom: 0;
+  }
+}
+
 body {
-  min-height: 100vh;
+  min-height: 100dvh;
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-geist), sans-serif;

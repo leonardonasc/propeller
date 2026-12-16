@@ -48,7 +48,7 @@ export function ProfileAvatarEditor({ initialImage }: { initialImage: string | n
   }
 
   return (
-    <form onSubmit={save} className="space-y-4 rounded-xl border border-border/70 bg-background/40 p-4">
+    <form onSubmit={save} className="min-w-0 space-y-4 rounded-xl border border-border/70 bg-background/40 p-4">
       <div>
         <h2 className="flex items-center gap-2 text-sm font-semibold">
           <UserRound size={15} className="text-primary" />
@@ -67,16 +67,16 @@ export function ProfileAvatarEditor({ initialImage }: { initialImage: string | n
           onChange={(event) => setUrl(event.target.value)}
           placeholder="https://exemplo.com/minha-foto.png"
           maxLength={2048}
-          className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm font-normal outline-none focus:border-primary"
+          className="h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base font-normal outline-none focus:border-primary sm:h-10 sm:text-sm"
         />
       </label>
-      <div className="flex justify-between">
+      <div className="flex flex-wrap justify-end gap-2">
         {initialImage ? (
           <button
             type="button"
             onClick={() => void updateAvatar("")}
             disabled={saving}
-            className="h-10 rounded-lg border border-border px-4 text-sm font-medium text-danger transition hover:bg-danger/10 disabled:opacity-50"
+            className="min-h-11 flex-1 rounded-lg border border-border px-3 text-sm font-medium text-danger transition hover:bg-danger/10 disabled:opacity-50 sm:flex-none sm:px-4"
           >
             Remover foto
           </button>
@@ -84,7 +84,7 @@ export function ProfileAvatarEditor({ initialImage }: { initialImage: string | n
         <button
           type="submit"
           disabled={saving || url === (initialImage ?? "")}
-          className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+          className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground disabled:opacity-50 sm:flex-none sm:px-4"
         >
           {saving && <LoaderCircle size={15} className="animate-spin" />}
           Salvar foto

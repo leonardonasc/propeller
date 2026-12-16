@@ -76,12 +76,12 @@ export default function SettingsPreferences({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-4 py-5">
+              <div className="hidden items-center justify-between gap-4 py-5 md:flex">
                 <div className="flex items-start gap-3">
                   <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-md bg-secondary text-muted-foreground"><PanelLeft size={16} /></span>
                   <div>
                     <h3 className="text-sm font-medium">Iniciar com a barra lateral recolhida</h3>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">Ajusta a navegação agora e nas próximas visitas.</p>
+                    <p className="mt-1 text-xs leading-5 text-muted-foreground">Define como a barra lateral será exibida ao acessar o Propeller pelo computador.</p>
                   </div>
                 </div>
                 <Switch checked={sidebarCollapsed} onCheckedChange={setSidebarPreference} label="Iniciar com a barra lateral recolhida" />

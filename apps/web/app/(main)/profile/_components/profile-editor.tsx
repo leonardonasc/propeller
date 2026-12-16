@@ -59,15 +59,15 @@ export function ProfileEditor({ initialName, initialUsername }: { initialName: s
 
   const unchanged = name.trim() === initialName && username.trim().replace(/^@/, "").toLowerCase() === initialUsername;
   return (
-    <form onSubmit={save} className="space-y-4 rounded-xl border border-border/70 bg-background/40 p-4">
+    <form onSubmit={save} className="min-w-0 space-y-4 rounded-xl border border-border/70 bg-background/40 p-4">
       <div className="flex items-center gap-2 text-sm font-semibold"><Pencil size={15} className="text-primary" /> Editar perfil</div>
-      <label className="block space-y-1.5 text-sm font-medium">Nome<input required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} className="h-10 w-full rounded-lg border border-input bg-background px-3 font-normal outline-none focus:border-primary" /></label>
-      <label className="block space-y-1.5 text-sm font-medium">@usuário<input required minLength={3} maxLength={21} value={`@${username.replace(/^@/, "")}`} onChange={(event) => setUsername(event.target.value.replace(/^@/, "").toLowerCase())} className="h-10 w-full rounded-lg border border-input bg-background px-3 font-normal outline-none focus:border-primary" /><span className="block text-xs text-muted-foreground">3 a 20 caracteres: letras, números e _.</span></label>
+      <label className="block min-w-0 space-y-1.5 text-sm font-medium">Nome<input required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} className="h-11 w-full rounded-lg border border-input bg-background px-3 text-base font-normal outline-none focus:border-primary sm:h-10 sm:text-sm" /></label>
+      <label className="block min-w-0 space-y-1.5 text-sm font-medium">@usuário<input required minLength={3} maxLength={21} value={`@${username.replace(/^@/, "")}`} onChange={(event) => setUsername(event.target.value.replace(/^@/, "").toLowerCase())} className="h-11 w-full rounded-lg border border-input bg-background px-3 text-base font-normal outline-none focus:border-primary sm:h-10 sm:text-sm" /><span className="block text-xs text-muted-foreground">3 a 20 caracteres: letras, números e _.</span></label>
       {availability === "checking" && <p className="text-xs text-muted-foreground">Verificando disponibilidade…</p>}
       {availability === "available" && <p className="inline-flex items-center gap-1 text-xs text-success"><Check size={13} />disponível</p>}
       {availability === "taken" && <p className="text-xs text-danger">Este @ já está em uso.</p>}
       {availability === "invalid" && <p className="text-xs text-danger">Use de 3 a 20 letras minúsculas, números ou _.</p>}
-      <div className="flex justify-end"><button type="submit" disabled={saving || availability !== "available" || unchanged || !name.trim()} className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">{saving && <LoaderCircle size={15} className="animate-spin" />}Salvar alterações</button></div>
+      <div className="flex justify-end"><button type="submit" disabled={saving || availability !== "available" || unchanged || !name.trim()} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">{saving && <LoaderCircle size={15} className="animate-spin" />}Salvar alterações</button></div>
     </form>
   );
 }

@@ -14,11 +14,11 @@ export function ProfileSummary({ name, username, email, emailVerified, image, ro
   return (
     <div className="flex items-center gap-3 border-b border-border px-4 py-4 sm:px-5">
       <UserAvatar name={name} image={image} className="size-12 rounded-xl text-base" />
-      <div className="min-w-0">
-        <h2 className="truncate text-base font-semibold">{name}</h2>
-        <p className="truncate text-xs text-muted-foreground">@{username}</p>
+      <div className="min-w-0 flex-1">
+        <h2 className="break-words text-base font-semibold [overflow-wrap:anywhere]">{name}</h2>
+        <p className="break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">@{username}</p>
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-          <p className="truncate text-xs text-muted-foreground">{email}</p>
+          <p className="min-w-0 break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">{email}</p>
           <span className={`text-[10px] ${emailVerified ? "text-success" : "text-warning"}`}>
             {emailVerified ? "Verificado" : "Não verificado"}
           </span>
