@@ -1,5 +1,9 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Redis } from 'ioredis';
+import {
+  assertAuthEmailRateLimit,
+  AuthEmailRateLimitError,
+} from '../auth/auth-email-rate-limit.js';
 
 @Injectable()
 export class RealtimePublisherService implements OnModuleDestroy {
@@ -35,6 +39,29 @@ export class RealtimePublisherService implements OnModuleDestroy {
     });
   }
 
+  async assertAuthEmailRateLimit(email: string) {
+    const url = process.env.REDIS_URL ?? process.env.UPSTASH_REDIS_URL;
+    if (!url) {
+      throw new Error(
+        'Auth email was not sent because REDIS_URL is not configured.',
+      );
+    }
+
+    try {
+      await assertAuthEmailRateLimit(await this.getRedis(url), email);
+    } catch (error) {
+      if (error instanceof AuthEmailRateLimitError) throw error;
+
+      const current = this.redis;
+      this.redis = null;
+      current?.disconnect();
+      throw new Error(
+        'Auth email was not sent because the Redis rate limit is unavailable.',
+        { cause: error },
+      );
+    }
+  }
+
   async onModuleDestroy() {
     if (this.redis) {
       await this.redis.quit().catch(() => this.redis?.disconnect());
@@ -63,16 +90,8 @@ export class RealtimePublisherService implements OnModuleDestroy {
     }
 
     try {
-      if (!this.redis) {
-        this.redis = new Redis(url, {
-          lazyConnect: true,
-          maxRetriesPerRequest: 1,
-          retryStrategy: (count) => Math.min(count * 250, 5000),
-        });
-        this.redis.on('error', () => undefined);
-      }
-      if (this.redis.status === 'wait') await this.redis.connect();
-      await this.redis.publish(channel, JSON.stringify(payload));
+      const redis = await this.getRedis(url);
+      await redis.publish(channel, JSON.stringify(payload));
     } catch {
       const current = this.redis;
       this.redis = null;
@@ -81,5 +100,20 @@ export class RealtimePublisherService implements OnModuleDestroy {
         'Realtime notification publication failed; database changes remain saved.',
       );
     }
+  }
+
+  private async getRedis(url: string) {
+    if (!this.redis || this.redis.status === 'end') {
+      this.redis = new Redis(url, {
+        lazyConnect: true,
+        maxRetriesPerRequest: 1,
+        retryStrategy: (count) => Math.min(count * 250, 5000),
+        enableOfflineQueue: false,
+        connectTimeout: 3000,
+      });
+      this.redis.on('error', () => undefined);
+    }
+    if (this.redis.status === 'wait') await this.redis.connect();
+    return this.redis;
   }
 }

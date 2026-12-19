@@ -33,11 +33,14 @@ DATABASE_URL=postgresql://usuario:senha@localhost:5432/propeller
 UI_URL=http://localhost:3001
 CORS_ORIGIN=http://localhost:3001
 PORT=3000
+REDIS_URL=redis://localhost:6379
 # Opcional: habilita login e cadastro com Google quando ambas as chaves estão definidas
 GOOGLE_CLIENT_ID=seu-client-id
 GOOGLE_CLIENT_SECRET=seu-client-secret
 RESEND_API_KEY=re_sua-chave
-RESEND_FROM_EMAIL=Propeller <noreply@seu-dominio-verificado.com>
+RESEND_FROM_EMAIL=Propeller <noreply@usepropeller.com.br>
+# Habilita a confirmação obrigatória de email; padrão: false
+REQUIRE_EMAIL_VERIFICATION=true
 # Em desenvolvimento, todos os códigos são enviados para esta caixa (ex.: email da conta Resend)
 RESEND_DEV_TO=seu-email-da-conta-resend@example.com
 ```
@@ -46,7 +49,7 @@ RESEND_DEV_TO=seu-email-da-conta-resend@example.com
 
 Para habilitar o Google OAuth, configure `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` com as credenciais do cliente OAuth Web no Google Cloud. Registre como URI de redirecionamento autorizada `http://localhost:3001/api/auth/callback/google` em desenvolvimento e a URL pública do frontend seguida de `/api/auth/callback/google` em produção.
 
-Para enviar códigos de verificação, configure `RESEND_API_KEY` e `RESEND_FROM_EMAIL` no backend e verifique o domínio do remetente no Resend. Fora de produção (`NODE_ENV` diferente de `production` ou não definido), configure também `RESEND_DEV_TO` com o email da conta Resend: todos os códigos de autenticação serão enviados para esse endereço, inclusive ao testar cadastro com outros emails. Em produção, o código é enviado ao email informado pelo usuário. Novas contas precisam confirmar o email com o código de seis dígitos, válido por cinco minutos; uma tentativa de login de uma conta ainda não verificada envia um novo código. Logins de contas já verificadas não enviam email.
+Para enviar códigos de verificação, configure `RESEND_API_KEY` e `RESEND_FROM_EMAIL` no backend e verifique o domínio do remetente no Resend. `REQUIRE_EMAIL_VERIFICATION` aceita `true` ou `false` e, quando omitida, permanece `false`. Com `true`, novos cadastros por email exigem confirmação OTP antes de acessar uma sessão autenticada. Contas antigas que ainda têm `emailVerified=false` continuam sem verificação e precisam concluir o fluxo de confirmação; não são atualizadas automaticamente. Um login Google só pode vincular a conta local se o email local já estiver confirmado. Fora de produção (`NODE_ENV` diferente de `production` ou não definido), configure também `RESEND_DEV_TO` com o email da conta Resend: todos os códigos de autenticação serão enviados para esse endereço, inclusive ao testar cadastro com outros emails. Em produção, o código é enviado ao email informado pelo usuário. O backend usa `REDIS_URL` (ou `UPSTASH_REDIS_URL`) para aplicar limites atômicos e compartilhados: um envio por minuto e cinco por hora por destinatário, 90 por dia e 2.700 por mês no total. Os contadores expiram ao fim de cada janela e, se o Redis estiver indisponível ou sem URL, o envio é bloqueado com segurança. Configure Redis também em desenvolvimento para testar envio; `RESEND_DEV_TO` continua redirecionando todos os códigos para a caixa configurada. Os códigos têm seis dígitos e expiram em cinco minutos. O plano gratuito atual do Resend oferece 3.000 emails por mês e 100 por dia ([limites e preços](https://resend.com/pricing)); os limites globais do Propeller deixam margem mensal e diária.
 
 O vínculo automático do Google permanece habilitado apenas para o provedor confiável `google` e exige que o email da conta local já esteja verificado. Depois de confirmar o código recebido em `RESEND_DEV_TO`, tente entrar com Google usando o mesmo email.
 
@@ -121,4 +124,3 @@ Comandos específicos:
 ## Deploy
 
 Configure frontend e API com suas respectivas variáveis de ambiente. O frontend deve receber `API_URL` apontando para a URL pública da API. A API deve receber `DATABASE_URL`, `BETTER_AUTH_SECRET`, `UI_URL` e `CORS_ORIGIN`; `UI_URL` e `CORS_ORIGIN` devem corresponder à origem pública do frontend. Use HTTPS em produção e aplique as migrações do banco antes de disponibilizar a versão.
-

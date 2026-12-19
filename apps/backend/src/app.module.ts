@@ -21,9 +21,8 @@ import { CalendarModule } from './calendar/calendar.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { ChangelogModule } from './changelog/changelog.module.js';
 import { sendAuthOTP } from './auth/send-auth-otp.js';
-
-// Temporary: turn back on when email verification becomes mandatory.
-const REQUIRE_EMAIL_VERIFICATION = false;
+import { parseRequireEmailVerification } from './auth/email-verification-config.js';
+import { RealtimePublisherService } from './realtime/realtime-publisher.service.js';
 
 @Module({
   imports: [
@@ -34,9 +33,13 @@ const REQUIRE_EMAIL_VERIFICATION = false;
     UsersModule,
 
     AuthModule.forRootAsync({
-      imports: [DatabaseModule, ConfigModule],
+      imports: [DatabaseModule, ConfigModule, NotificationsModule],
 
-      useFactory: (database: NodePgDatabase, configService: ConfigService) => {
+      useFactory: (
+        database: NodePgDatabase,
+        configService: ConfigService,
+        realtimePublisher: RealtimePublisherService,
+      ) => {
         const googleClientId = configService.get<string>('GOOGLE_CLIENT_ID');
         const googleClientSecret = configService.get<string>(
           'GOOGLE_CLIENT_SECRET',
@@ -48,6 +51,9 @@ const REQUIRE_EMAIL_VERIFICATION = false;
           configService.getOrThrow<string>('RESEND_FROM_EMAIL');
         const isProduction =
           configService.get<string>('NODE_ENV', 'development') === 'production';
+        const requireEmailVerification = parseRequireEmailVerification(
+          configService.get<string>('REQUIRE_EMAIL_VERIFICATION'),
+        );
         const resendDevelopmentRecipient = isProduction
           ? undefined
           : configService.getOrThrow<string>('RESEND_DEV_TO');
@@ -97,11 +103,11 @@ const REQUIRE_EMAIL_VERIFICATION = false;
             emailAndPassword: {
               enabled: true,
               autoSignIn: true,
-              requireEmailVerification: REQUIRE_EMAIL_VERIFICATION,
+              requireEmailVerification,
             },
 
             emailVerification: {
-              sendOnSignUp: REQUIRE_EMAIL_VERIFICATION,
+              sendOnSignUp: requireEmailVerification,
               sendOnSignIn: true,
               autoSignInAfterVerification: true,
             },
@@ -133,11 +139,17 @@ const REQUIRE_EMAIL_VERIFICATION = false;
                 expiresIn: 300,
                 allowedAttempts: 5,
                 async sendVerificationOTP({ email, otp, type }) {
-                  await sendAuthOTP(resend, resendFromEmail, {
-                    email: resendDevelopmentRecipient ?? email,
-                    otp,
-                    type,
-                  });
+                  await sendAuthOTP(
+                    resend,
+                    resendFromEmail,
+                    {
+                      email: resendDevelopmentRecipient ?? email,
+                      otp,
+                      type,
+                    },
+                    (recipient) =>
+                      realtimePublisher.assertAuthEmailRateLimit(recipient),
+                  );
                 },
               }),
             ],
@@ -145,7 +157,7 @@ const REQUIRE_EMAIL_VERIFICATION = false;
         };
       },
 
-      inject: [DATABASE_CONNECTION, ConfigService],
+      inject: [DATABASE_CONNECTION, ConfigService, RealtimePublisherService],
     }),
 
     ProjectsModule,

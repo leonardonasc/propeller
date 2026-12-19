@@ -29,7 +29,9 @@ export async function sendAuthOTP(
   resend: Resend,
   from: string,
   { email, otp, type }: { email: string; otp: string; type: AuthOTPType },
+  assertRateLimit: (email: string) => Promise<void>,
 ) {
+  await assertRateLimit(email);
   const { subject, description } = emailContent[type];
   const { error } = await resend.emails.send({
     from,
